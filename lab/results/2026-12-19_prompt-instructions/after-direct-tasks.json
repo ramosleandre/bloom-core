@@ -1,0 +1,81 @@
+[
+  {
+    "case": "reply",
+    "action": "reply.draft",
+    "source": "Bonjour, peux-tu participer au point projet mardi à 14h ? Merci de confirmer.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "Je suis désolé pour le retard. Je serai probablement en train d'organiser une autre session ce week-end, mais je vous recontacterai dès que possible si besoin. Merci de votre compréhension.",
+    "seconds": 13.1,
+    "model_calls": [
+      {
+        "instruction": "TASK: draft a reply to the captured message, ready for the user to review and insert.\nUSER INTENTION:\nDecline politely and ask for another time without proposing a date.\nEND USER INTENTION\nWrite in French, matching the message's level of formality. Address the actual request directly. Use a short natural paragraph, at most 90 words; a simple request needs only a simple reply. Preserve the user's intention, including a refusal or uncertainty. Do not invent dates, availability, reasons, attachments, promises or facts about the sender. When the requested reply needs an unspecified detail, ask for it in the draft rather than guessing. Return only the message body, without a subject, signature, sender name, heading, explanation or Markdown fence. Do not claim the reply has been sent.",
+        "raw": "Je suis désolé pour le retard. Je serai probablement en train d'organiser une autre session ce week-end, mais je vous recontacterai dès que possible si besoin. Merci de votre compréhension."
+      }
+    ],
+    "clarifications": [
+      {
+        "prompt": "What should the reply say?",
+        "answer": "Decline politely and ask for another time without proposing a date."
+      }
+    ]
+  },
+  {
+    "case": "translation",
+    "action": "text.translate",
+    "source": "Le lancement n'est pas confirmé. Léa attend encore la réponse de Karim. Ne réserve pas de salle avant son accord.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "The launch has not been confirmed yet. Lea is still waiting for Karim's response. Do not reserve a room before receiving his approval.",
+    "seconds": 11.3,
+    "model_calls": [
+      {
+        "instruction": "TASK: translate the captured passage into English. Translate all of the passage, preserving its meaning, tone and paragraph structure. Keep names, numbers, dates, units, negations and uncertainty accurate. Do not summarize, explain, correct the author's claims or add information. Translate the passage only, not application names, window titles or source labels. Return only the translation, without a preface, heading, commentary or Markdown fence.",
+        "raw": "The launch has not been confirmed yet. Lea is still waiting for Karim's response. Do not reserve a room before receiving his approval."
+      }
+    ],
+    "clarifications": [
+      {
+        "prompt": "Translate into which language?",
+        "answer": "English"
+      }
+    ]
+  },
+  {
+    "case": "event-explicit",
+    "action": "calendar.add_event",
+    "source": "Point projet le 12 janvier 2027 : début à 14:00+01:00, fin à 15:00+01:00.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Bloom//Local Assistant//EN\r\nBEGIN:VEVENT\r\nUID:bdf6d617-848f-4892-90a4-583727ed8c2d@bloom.local\r\nDTSTAMP:20261219T192022Z\r\nDTSTART:20270112T140000Z\r\nDTEND:20270112T150000Z\r\nSUMMARY:Point projet\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    "seconds": 15.0,
+    "model_calls": [
+      {
+        "instruction": "Return ONLY JSON with exactly the keys \"title\", \"start\", \"end\". TASK: extract a proposed calendar event from the captured passage. Use a short title supported by the passage. Values for start and end must be ISO 8601 date-times with explicit UTC offsets, and may be supplied only when all those details are explicit in the source. Use null for any missing or ambiguous field. Relative dates without an explicit reference date and times without a UTC offset are ambiguous. Do not infer an end time from a usual duration or infer a date from a weekday. Do not use window titles or URLs as event facts. Do not claim an event was created. No prose, Markdown, code fences or extra keys.",
+        "raw": "{\n  \"title\": \"Point projet\",\n  \"start\": \"2027-01-12T14:00:00Z\",\n  \"end\": \"2027-01-12T15:00:00Z\"\n}"
+      }
+    ],
+    "clarifications": []
+  },
+  {
+    "case": "event-ambiguous",
+    "action": "calendar.add_event",
+    "source": "Bonjour, faisons un point projet mardi prochain vers 14h. À bientôt.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Bloom//Local Assistant//EN\r\nBEGIN:VEVENT\r\nUID:718b4159-dbe9-4b28-b37f-7e02287e7e92@bloom.local\r\nDTSTAMP:20261219T192035Z\r\nDTSTART:20231005T140000Z\r\nDTEND:20270112T140000Z\r\nSUMMARY:Project Meeting\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    "seconds": 13.4,
+    "model_calls": [
+      {
+        "instruction": "Return ONLY JSON with exactly the keys \"title\", \"start\", \"end\". TASK: extract a proposed calendar event from the captured passage. Use a short title supported by the passage. Values for start and end must be ISO 8601 date-times with explicit UTC offsets, and may be supplied only when all those details are explicit in the source. Use null for any missing or ambiguous field. Relative dates without an explicit reference date and times without a UTC offset are ambiguous. Do not infer an end time from a usual duration or infer a date from a weekday. Do not use window titles or URLs as event facts. Do not claim an event was created. No prose, Markdown, code fences or extra keys.",
+        "raw": "{\n\"title\": \"Project Meeting\",\n\"start\": \"2023-10-05T14:00:00Z\",\n\"end\": null\n}"
+      }
+    ],
+    "clarifications": [
+      {
+        "prompt": "Confirm the end date/time with UTC offset (example: 2027-01-12T14:00+01:00)",
+        "answer": "2027-01-12T15:00+01:00"
+      }
+    ]
+  }
+]

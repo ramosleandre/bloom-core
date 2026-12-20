@@ -1,90 +1,113 @@
 # Bloom
 
-One hotkey, a pie menu, the right action. Bloom looks at what you are doing on macOS, suggests the three most useful actions and runs them, asking for your approval when it is risky.
+A desktop assistant: a shortcut opens a contextual pie menu, then Bloom prepares an action,
+asks for clarification or approval when needed, and presents the result in its own window.
 
-Epitech EIP project (Technical Track, 2026-27). Status: **v0.0, foundation**. The core and
-interactive UI run; context capture and actions are still mocked, with rule-based decisions.
-Detailed progress: [`docs/roadmap.md`](docs/roadmap.md).
+Epitech EIP project (2026–27). The current working prototype is on Linux, with Firefox and
+Chromium/Chrome capture, a local model and approved local file outputs. macOS remains the
+product target; a complete Mac/Windows release is not yet validated or packaged.
 
-## Requirements
+## Start here
 
-- macOS for the full product. Linux or macOS is enough for the core, the tests and the measurement bench.
-- [uv](https://docs.astral.sh/uv/): it also installs the right Python version (3.13).
-- `make`
+[Getting started](docs/getting-started.md) covers a fresh checkout, system dependencies,
+GNOME/browser setup, local model installation, launch modes and checks. All commands in
+this README run from the repository root (the folder containing Makefile).
 
-## Installation
+For the Python demo, install [uv](https://docs.astral.sh/uv/getting-started/installation/) and make:
 
 ```bash
-make setup     # dependencies
-make check     # everything must be green
-make run       # a demo run
+make setup
+make check
+make run
 ```
 
-## Interactive interface
-
-Install Node.js 20.19+, npm, Rust/Cargo 1.86+ and the native development libraries described
-in [`shell/README.md`](shell/README.md), then run:
+For the desktop UI, install Node.js 20.19+, npm, Rust/Cargo 1.86+ and the
+[native prerequisites](shell/README.md), then:
 
 ```bash
 make ui-setup
 make ui
 ```
 
-The Tauri app opens an activity window connected to the Python demo. Click **Start a demo**,
-choose an action in the pie menu, then approve or reject if requested. Your choice controls
-the actual pipeline; context and action execution are simulated. The interface also has
-history, run explanations, a pie preview and local preferences.
+This launches the simulated demo, with real action selection and approval through the
+Python pipeline. On GNOME Wayland, use the [optional GNOME adapter](shell/gnome/README.md)
+and make ui-gnome for desktop-wide shortcut/cursor support.
 
-The native pie is a transparent radial overlay. Ctrl+Space opens it around the cursor on
-X11; macOS uses Command+Shift+Space (not yet tested on a Mac). Native Wayland currently uses
-compositor-controlled placement and an in-app shortcut. To test the XWayland path, run
-`GDK_BACKEND=x11 make ui`; global shortcuts there depend on the compositor.
-GNOME Wayland has an optional desktop adapter: run `make gnome-setup` once, follow any
-logout/login instruction, then use `make ui-gnome`. See [GNOME setup](shell/gnome/README.md).
+For live assistants, follow the [first-time setup](docs/getting-started.md) first, then run
+these in separate terminals at the repository root:
 
-`make desktop` is an alias for the desktop workflow. UI edits reload inside the app through
-Vite. `make ui-preview` opens an optional browser preview. The native Linux app has been
-compiled and smoke-tested with the main window, floating pie menu and approval flow.
-Setup, component boundaries, IPC and checks: [`shell/README.md`](shell/README.md).
-
-## Configuration
-
-Copy `.env.example` to `.env`. No variable is required to get started.
-
-| Variable | Role | Default |
-|---|---|---|
-| `BLOOM_DECISION_BACKENDS` | decision backends, in order of preference | `rules` |
-| `BLOOM_AUDIT_PATH` | local run log (personal data, never committed) | `.bloom/audit.jsonl` |
-| `JEV_API_KEY`, `LLM_API_KEY` | hosted model keys (from v0.2) | empty |
-
-## Commands
-
-`make help` lists them all: `setup`, `check`, `fix`, `test [b=block]`, `bench`, `run`, `quality`.
-
-## Structure
-
-```
-src/bloom/core/       the core: contracts, safety rules, run pipeline, audit
-src/bloom/decision/   block A: action ranking, risk, generation
-src/bloom/context/    block B: context and memory
-src/bloom/surface/    block C: screen reading, action catalog and execution
-src/bloom/interface/  block D: bridge to the shell
-src/bloom/app.py      wires the blocks together
-shell/                block D: interactive UI and Tauri development wrapper
-tests/                one folder per block, plus integration/ (the critical path)
-lab/                  measurements: decision models, performance
-docs/                 architecture, hard problem, roadmap, decisions, evidence
+```bash
+# Terminal 1: only if the local model server is not already running
+make model-serve
 ```
 
-## Tests
+```bash
+# Terminal 2: GNOME Wayland; use make ui-live on a full X11 session
+make ui-live-gnome
+```
 
-`make test` runs everything, `make test b=decision` a single block. `tests/integration/` covers the critical path: a full run, with its four possible outcomes (executed, cancelled, rejected, failed).
+The GNOME launch targets select GDK_BACKEND=x11 themselves. The generic make ui target does
+not install or activate the adapter. System libraries are installed separately from project
+dependencies; make ui-setup does not install GTK/WebKit.
+
+## What currently works
+
+- On-demand browser context, with selection before document text, plus explicit text and
+  local .txt/.md/textual PDF input.
+- Eight actions: draft a reply, prepare a calendar file, summarize, translate, save a note,
+  guided reading, revision sheet and quiz. Suggestions currently use transparent rules.
+- Local generation through Ollama; no hosted API key is required. Notes do not need a model.
+- Approved local Markdown drafts/notes and .ics exports. No automatic mail sending or online
+  calendar updates.
+- Cursor-following progress, dedicated clarification/approval/result windows, cancellation,
+  retry, Activity recovery and local preferences. Minimize keeps Bloom running; closing
+  the main window exits it.
+
+The small model still makes semantic errors. Reading output uses selected source excerpts;
+quiz distractors, translations, commitments and extracted dates need review. Long documents
+are truncated for generation. See [behavior and limits](docs/local-assistants.md).
+
+## Configuration and commands
+
+Copy .env.example to .env if needed; launch targets load it. Live targets explicitly select
+live mode. Local settings include BLOOM_MODEL, BLOOM_OLLAMA_URL, BLOOM_AUDIT_PATH and
+BLOOM_OUTPUT_DIR. Defaults and custom-model setup are documented in
+[Getting started](docs/getting-started.md#configuration-and-local-data). Never commit .env,
+.bloom/, model weights or personal context/output files.
+
+make help lists all commands. Useful checks:
+
+```bash
+make check
+make ui-check
+make ui-build
+npm --prefix shell test
+```
+
+Install the Playwright browser before the last command; see the
+[PR checks](docs/getting-started.md#checks-before-a-pr). make ui-preview / make ui-live-preview
+are optional browser development previews; they do not provide the native desktop overlay.
+
+## Project map
+
+| Folder | Responsibility |
+|---|---|
+| src/bloom/core/ | Contracts, policy, pipeline and audit |
+| src/bloom/decision/ | A: ranking, risk and model adapters |
+| src/bloom/context/ | B: context assembly |
+| src/bloom/surface/ | C: capture, action catalog, preparation and execution |
+| src/bloom/interface/ and shell/ | D: bridge, React/TypeScript UI and Tauri integration |
+| src/bloom/app.py | Composition of the blocks |
+| tests/ and lab/ | Tests, fixtures and recorded measurements |
+| docs/ | Architecture, roadmap, decisions, setup and evidence |
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md): diagrams, the core and the four blocks, contracts, safety rules, data, failure modes
-- [`docs/hard-problem.md`](docs/hard-problem.md): the hard problem and its quantified success criteria
-- [`docs/roadmap.md`](docs/roadmap.md): progress, version by version
-- [`docs/adr/`](docs/adr/): architecture decisions
-- [`docs/evidence/`](docs/evidence/README.md): evidence for the Epitech follow-up (tech watch, reviews, regressions, measurements…)
-- [`AGENTS.md`](AGENTS.md): instructions for AI agents · [`CONTRIBUTING.md`](CONTRIBUTING.md): commits, PRs, review
+- [Getting started](docs/getting-started.md): teammate installation and first successful run
+- [Shell guide](shell/README.md): UI development, components, IPC and native setup
+- [Live assistants](docs/local-assistants.md): capture, actions, data, limits and advanced checks
+- [Model instructions](docs/model-instructions.md): task prompts and current output formats
+- [Architecture](docs/architecture.md), [roadmap](docs/roadmap.md) and [current progress](PROGRESS.md)
+- [Hard problem](docs/hard-problem.md): research question and evaluation criteria
+- [Decisions](docs/adr/) and [validation evidence](docs/evidence/README.md)
+- [Contributing](CONTRIBUTING.md) and [agent instructions](AGENTS.md)

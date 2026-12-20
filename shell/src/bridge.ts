@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import type {
   ApprovalCommand,
+  AnswerCommand,
+  CancelCommand,
   BridgeState,
   ChoiceCommand,
   ErrorEvent,
@@ -14,6 +16,14 @@ export type Connection = 'connecting' | 'connected' | 'disconnected' | 'missing'
 export function useBridge() {
   const [state, setState] = useState<BridgeState>({
     phase: 'idle',
+    mode: 'demo',
+    execution_id: null,
+    action_id: null,
+    executions: [],
+    observation: null,
+    context_source: null,
+    context_warning: null,
+    question: null,
     history: [],
     plan: null,
     approval: null,
@@ -27,7 +37,8 @@ export function useBridge() {
     if (!isTauri() || !navigator.locks) return;
     const controller = new AbortController();
     let release: (() => void) | undefined;
-    const view = new URLSearchParams(location.search).get('view') ?? 'main';
+    const params = new URLSearchParams(location.search);
+    const view = (params.get('view') ?? 'main') + (params.get('execution') ?? '');
     // A pending Web Lock keeps the desktop bridge eligible for background work. Without
     // it, WebKit may suspend a minimized view, including its shortcut/state handlers.
     navigator.locks
@@ -59,7 +70,15 @@ export function useBridge() {
     let timer: ReturnType<typeof setTimeout> | undefined;
     function connect() {
       setConnection('connecting');
-      const host = location.port === '1420' ? '127.0.0.1:8765' : location.host;
+      const override = new URLSearchParams(location.search).get('bridge_port');
+      const port =
+        override && /^\d{4,5}$/.test(override) && Number(override) <= 65535 ? override : null;
+      // An isolated local bridge lets desktop integration checks coexist with a user session.
+      const host = port
+        ? `127.0.0.1:${port}`
+        : location.port === '1420'
+          ? '127.0.0.1:8765'
+          : location.host;
       const ws = new WebSocket(`ws://${host}/api/ws`);
       socket.current = ws;
       ws.onopen = () => ws.send(JSON.stringify({ type: 'authenticate', token }));
@@ -67,7 +86,7 @@ export function useBridge() {
         const event = JSON.parse(message.data) as StateEvent | ErrorEvent;
         if (event.type === 'state') {
           setConnection('connected');
-          setState(event.state);
+          setState((previous) => ({ ...previous, ...event.state }));
         } else {
           setError(event.message);
         }
@@ -92,15 +111,18 @@ export function useBridge() {
     };
   }, []);
 
-  const send = useCallback((message: StartCommand | ChoiceCommand | ApprovalCommand) => {
-    if (socket.current?.readyState !== WebSocket.OPEN) {
-      setError('Bloom is disconnected. Start the Python core and reconnect.');
-      return false;
-    }
-    setError(null);
-    socket.current.send(JSON.stringify(message));
-    return true;
-  }, []);
+  const send = useCallback(
+    (message: StartCommand | ChoiceCommand | ApprovalCommand | AnswerCommand | CancelCommand) => {
+      if (socket.current?.readyState !== WebSocket.OPEN) {
+        setError('Bloom is disconnected. Start the Python core and reconnect.');
+        return false;
+      }
+      setError(null);
+      socket.current.send(JSON.stringify(message));
+      return true;
+    },
+    [],
+  );
 
   return { state, connection, error, dismissError: () => setError(null), send };
 }

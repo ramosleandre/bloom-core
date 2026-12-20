@@ -16,7 +16,7 @@
         {
           "identifier": "bloom-shell",
           "description": "Local Bloom windows may show and hide the pie menu.",
-          "windows": ["main", "pie"],
+          "windows": ["main", "pie", "run-*"],
           "remote": { "urls": ["http://127.0.0.1:1420/*"] },
           "permissions": ["core:default"]
         }

@@ -7,13 +7,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
+import os
 import secrets
 from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from aiohttp import WSMsgType, web
 from pydantic import Field, TypeAdapter, ValidationError
@@ -25,6 +27,7 @@ from bloom.core.contracts import (
     Frozen,
     Interface,
     MenuChoice,
+    Observation,
     RunState,
 )
 
@@ -36,6 +39,26 @@ class Authenticate(Frozen):
 
 class StartCommand(Frozen):
     type: Literal["start"]
+    text: str | None = Field(default=None, max_length=48000)
+    file_path: str | None = Field(default=None, max_length=2000)
+    action_id: str | None = None
+
+
+class AnswerCommand(Frozen):
+    type: Literal["answer"]
+    request_id: UUID
+    answer: str = Field(min_length=1, max_length=48000)
+
+
+class CancelCommand(Frozen):
+    type: Literal["cancel"]
+    execution_id: UUID | None = None
+
+
+class QuestionRequest(Frozen):
+    request_id: UUID
+    prompt: str
+    options: list[str]
 
 
 class ChoiceCommand(Frozen):
@@ -49,12 +72,34 @@ class ApprovalCommand(Frozen):
     response: ApprovalResponse
 
 
-ClientCommand = Annotated[StartCommand | ChoiceCommand | ApprovalCommand, Field(discriminator="type")]
+ClientCommand = Annotated[
+    StartCommand | ChoiceCommand | ApprovalCommand | AnswerCommand | CancelCommand,
+    Field(discriminator="type"),
+]
 COMMAND = TypeAdapter(ClientCommand)
 
 
+class ExecutionRecord(Frozen):
+    execution_id: UUID
+    run_id: UUID | None = None
+    action_id: str | None = None
+    observation: Observation | None = None
+    context_source: str | None = None
+    context_warning: str | None = None
+    error: str | None = None
+    request: StartCommand | None = None
+
+
 class BridgeState(Frozen):
-    phase: Literal["idle", "starting", "choice", "approval"] = "idle"
+    phase: Literal["idle", "starting", "choice", "approval", "question", "preparing"] = "idle"
+    mode: Literal["demo", "live"] = "demo"
+    execution_id: UUID | None = None
+    action_id: str | None = None
+    executions: list[ExecutionRecord] = Field(default_factory=list)
+    observation: Observation | None = None
+    context_source: str | None = None
+    context_warning: str | None = None
+    question: QuestionRequest | None = None
     plan: ActionPlan | None = None
     approval: ApprovalRequest | None = None
     history: list[RunState] = Field(default_factory=list)
@@ -114,6 +159,7 @@ class ShellBridge:
         audit_path: Path,
         *,
         port: int = 8765,
+        live: bool = False,
     ) -> None:
         self.runner = runner
         self.token = secrets.token_urlsafe(32)
@@ -122,8 +168,47 @@ class ShellBridge:
         self.choice: asyncio.Future[MenuChoice] | None = None
         self.approval: asyncio.Future[ApprovalResponse] | None = None
         self.task: asyncio.Task[None] | None = None
-        self.state = BridgeState()
+        self.state = BridgeState(mode="live" if live else "demo")
+        self.request = StartCommand(type="start")
+        self.answer: asyncio.Future[str] | None = None
+        self._snapshot_path = audit_path.with_suffix(".executions.json")
         self._read_history(audit_path)
+        try:
+            records = TypeAdapter(list[ExecutionRecord]).validate_json(self._snapshot_path.read_text())
+            self.state = self.state.model_copy(update={"executions": records[:100]})
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError):
+            self.state = self.state.model_copy(
+                update={"history_warning": "Some saved execution contexts could not be read."}
+            )
+
+    def _save_execution(self, run: RunState | None, error: str | None) -> None:
+        if self.state.mode != "live" or self.state.execution_id is None:
+            return
+        record = ExecutionRecord(
+            execution_id=self.state.execution_id,
+            run_id=run.run_id if run else None,
+            action_id=self.state.action_id,
+            observation=self.state.observation,
+            context_source=self.state.context_source,
+            context_warning=self.state.context_warning,
+            error=error,
+            request=self.request.model_copy(update={"text": None})
+            if self.state.observation
+            else self.request,
+        )
+        records = [record, *self.state.executions][:100]
+        self.state = self.state.model_copy(update={"executions": records})
+        self._snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self._snapshot_path.with_name(self._snapshot_path.name + "." + uuid4().hex + ".tmp")
+        try:
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                json.dump([r.model_dump(mode="json") for r in records], stream, ensure_ascii=False)
+            temporary.replace(self._snapshot_path)
+        finally:
+            temporary.unlink(missing_ok=True)
 
     def _read_history(self, path: Path) -> None:
         history: list[RunState] = []
@@ -144,6 +229,28 @@ class ShellBridge:
             )
         self.state = self.state.model_copy(update={"history": list(reversed(history))})
 
+    async def ask(self, prompt: str, options: list[str]) -> str:
+        if not self.clients:
+            raise asyncio.CancelledError
+        self.answer = asyncio.get_running_loop().create_future()
+        self.state = self.state.model_copy(
+            update={
+                "phase": "question",
+                "question": QuestionRequest(
+                    request_id=uuid4(),
+                    prompt=prompt,
+                    options=options,
+                ),
+            }
+        )
+        await self.broadcast()
+        try:
+            return await asyncio.wait_for(self.answer, timeout=180)
+        finally:
+            self.answer = None
+            self.state = self.state.model_copy(update={"phase": "preparing", "question": None})
+            await self.broadcast()
+
     async def broadcast(self) -> None:
         data = StateEvent(state=self.state).model_dump_json()
         for client in tuple(self.clients):
@@ -151,31 +258,79 @@ class ShellBridge:
                 await client.send_str(data)
 
     def disconnect_pending(self) -> None:
+        if self.answer is not None and not self.answer.done():
+            self.answer.cancel()
         if self.choice is not None and not self.choice.done():
             self.choice.set_result(MenuChoice(action_id=None, shown_at=datetime.now(UTC)))
         if self.approval is not None and not self.approval.done() and self.state.approval:
             self.approval.set_result(ApprovalResponse(run_id=self.state.approval.run_id, verdict="reject"))
 
     async def _run(self) -> None:
+        result = None
+        error = None
         try:
             result = await self.runner(LiveInterface(self))
             self.state = self.state.model_copy(update={"history": [result, *self.state.history][:100]})
-        except Exception:
+        except Exception as exc:
+            error = str(exc)
             # Pipeline errors normally become RunState.FAILED. An audit/startup error can still escape.
             for client in tuple(self.clients):
                 with contextlib.suppress(ConnectionError, RuntimeError):
                     await client.send_str(
-                        ErrorEvent(message="The run could not be saved or started.").model_dump_json()
+                        ErrorEvent(
+                            message=str(exc)
+                            if isinstance(exc, (ValueError, RuntimeError, OSError))
+                            else "The run could not be saved or started."
+                        ).model_dump_json()
                     )
         finally:
-            self.state = self.state.model_copy(update={"phase": "idle", "plan": None, "approval": None})
+            try:
+                self._save_execution(result, error)
+            except OSError:
+                self.state = self.state.model_copy(
+                    update={"history_warning": "The result was recorded but its context could not be saved."}
+                )
+            self.state = self.state.model_copy(
+                update={"phase": "idle", "plan": None, "approval": None, "question": None}
+            )
             await self.broadcast()
 
-    async def command(self, command: StartCommand | ChoiceCommand | ApprovalCommand) -> None:
-        if isinstance(command, StartCommand):
+    async def command(
+        self, command: StartCommand | ChoiceCommand | ApprovalCommand | AnswerCommand | CancelCommand
+    ) -> None:
+        if isinstance(command, CancelCommand):
+            if command.execution_id is not None and command.execution_id != self.state.execution_id:
+                raise ValueError("This execution is no longer active.")
+            if self.task is not None and not self.task.done():
+                self.task.cancel()
+            self.disconnect_pending()
+        elif isinstance(command, AnswerCommand):
+            if (
+                not self.state.question
+                or command.request_id != self.state.question.request_id
+                or self.answer is None
+                or self.answer.done()
+            ):
+                raise ValueError("This question is no longer active.")
+            if not command.answer.strip():
+                raise ValueError("Enter an answer or cancel.")
+            self.answer.set_result(command.answer.strip())
+        elif isinstance(command, StartCommand):
             if self.task is not None and not self.task.done():
                 raise ValueError("Finish or cancel the current run before starting another.")
-            self.state = self.state.model_copy(update={"phase": "starting", "plan": None, "approval": None})
+            self.request = command
+            self.state = self.state.model_copy(
+                update={
+                    "phase": "starting",
+                    "execution_id": uuid4(),
+                    "action_id": command.action_id,
+                    "plan": None,
+                    "approval": None,
+                    "observation": None,
+                    "context_source": None,
+                    "context_warning": None,
+                }
+            )
             self.task = asyncio.create_task(self._run())
             await self.broadcast()
         elif isinstance(command, ChoiceCommand):
@@ -189,13 +344,27 @@ class ShellBridge:
             shown = command.choice.shown_at
             if shown.tzinfo is None or shown > datetime.now(UTC):
                 raise ValueError("The menu display time must be a past, timezone-aware timestamp.")
+            self.state = self.state.model_copy(
+                update={"phase": "preparing", "action_id": command.choice.action_id}
+            )
             self.choice.set_result(command.choice)
+            await self.broadcast()
         else:
             req = self.state.approval
             if not req or command.response.run_id != req.run_id or not self.approval or self.approval.done():
                 raise ValueError("This approval is no longer active.")
-            if command.response.verdict == "edit" or command.response.edited_args is not None:
-                raise ValueError("Editing action arguments is not supported by this interface yet.")
+            if command.response.verdict == "edit":
+                edits = command.response.edited_args or {}
+                if (
+                    self.state.mode != "live"
+                    or req.action_id == "calendar.add_event"
+                    or set(edits) != {"text"}
+                    or not isinstance(edits["text"], str)
+                    or not 0 < len(edits["text"].strip()) <= 200000
+                ):
+                    raise ValueError("Only action text can be edited in live mode.")
+            elif command.response.edited_args is not None:
+                raise ValueError("Unexpected edited action arguments.")
             response = command.response
             if datetime.now(UTC) >= req.expires_at:
                 response = ApprovalResponse(run_id=req.run_id, verdict="reject")
@@ -208,7 +377,7 @@ class ShellBridge:
         }
         if request.headers.get("Origin") not in allowed:
             raise web.HTTPForbidden(text="Unrecognized shell origin")
-        socket = web.WebSocketResponse(heartbeat=20, max_msg_size=64 * 1024)
+        socket = web.WebSocketResponse(heartbeat=20, max_msg_size=1024 * 1024)
         await socket.prepare(request)
         try:
             message = await socket.receive(timeout=5)

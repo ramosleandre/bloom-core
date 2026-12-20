@@ -1,0 +1,24 @@
+{
+  "command": [
+    "bash",
+    "/tmp/bloom-ui-refinement/final_browser.sh"
+  ],
+  "exit_code": 0,
+  "scope": {
+    "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/bloom-ui-refinement-final.scope",
+    "MemoryCurrent": "555220992",
+    "MemoryPeak": "1153433600",
+    "MemorySwapCurrent": "1708032",
+    "MemoryMax": "1153433600",
+    "MemorySwapMax": "134217728"
+  },
+  "memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "15",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0"
+  },
+  "measurement": "This check only; a new memory scope, no real model inference."
+}

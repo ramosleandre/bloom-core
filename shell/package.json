@@ -13,6 +13,7 @@
     "format": "prettier --write .",
     "test": "playwright test",
     "test:gnome": "node --test tests/gnome-service.test.mjs",
+    "test:capture": "node --test tests/capture-document.test.mjs",
     "test:gnome-native": "dbus-run-session -- cargo test --manifest-path src-tauri/Cargo.toml --locked gnome::tests::session_bus_contract -- --ignored",
     "gnome:pack": "node scripts/gnome.mjs pack",
     "gnome:install": "node scripts/gnome.mjs install",

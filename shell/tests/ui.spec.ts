@@ -15,7 +15,12 @@ const test = base.extend<{ session: Session }>({
       ['run', 'python', '-u', '-m', 'bloom', '--ui', '--no-open', '--port', '9876'],
       {
         cwd: fileURLToPath(new URL('../../', import.meta.url)),
-        env: { ...process.env, BLOOM_AUDIT_PATH: audit, BLOOM_DECISION_BACKENDS: 'rules' },
+        env: {
+          ...process.env,
+          BLOOM_AUDIT_PATH: audit,
+          BLOOM_OUTPUT_DIR: join(temporary, 'outputs'),
+          BLOOM_DECISION_BACKENDS: 'rules',
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
       },
     );
@@ -308,4 +313,154 @@ test('a background native trigger preserves its anchor and keeps the bridge awak
     )
     .not.toContain('bloom-bridge-main');
   expect((await readFile(session.audit, 'utf8')).trim().split('\n')).toHaveLength(2);
+});
+
+test('live mode writes an approved note and displays its persistent result', async ({
+  page,
+  session,
+}) => {
+  // The fixture can opt into live mode independently of the ordinary mock-demo tests.
+  await page.goto(session.url);
+  const isLive = await page.getByText('Local assistant', { exact: true }).count();
+  test.skip(!isLive, 'Run with BLOOM_MODE=live to exercise live actions');
+  await page.getByText('Use specific text or a local document').click();
+  await page
+    .getByLabel('Context text', { exact: true })
+    .fill('A real integration note from the browser.');
+  await page.getByRole('button', { name: 'Save a note', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Review action' })).toBeVisible();
+  await page
+    .getByRole('textbox', { name: 'Edit prepared text' })
+    .fill('Edited and approved in the browser.');
+  await page.getByRole('button', { name: 'Approve action', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your result' })).toBeVisible();
+  await expect(page.locator('.result-panel .formatted-text')).toHaveText(
+    'Edited and approved in the browser.',
+  );
+  await expect(page.getByText(/Saved to/)).toBeVisible();
+  const records = (await readFile(session.audit, 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(records.at(-1).status).toBe('done');
+  const result = JSON.parse(records.at(-1).result.detail);
+  expect(await readFile(result.path, 'utf8')).toBe('Edited and approved in the browser.');
+});
+
+test('actual local model supports reply clarification and an interactive study quiz', async ({
+  page,
+  session,
+}, info) => {
+  test.skip(process.env.BLOOM_REAL_MODEL !== '1', 'Requires the actual local model service');
+  test.setTimeout(180_000);
+  await page.goto(session.url);
+  await expect(page.getByText('Local assistant', { exact: true })).toBeVisible();
+  await page.getByText('Use specific text or a local document').click();
+  await page
+    .getByLabel('Context text', { exact: true })
+    .fill(
+      'Bonjour, notre réunion du projet aura lieu le 12 janvier 2027 à 14h en salle B. Peux-tu confirmer ta présence ? Merci, Camille.',
+    );
+  await page.getByRole('button', { name: 'Draft a reply', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'What should the reply say?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Edit prepared text' })).toBeVisible({
+    timeout: 120_000,
+  });
+  const draft = await page.getByRole('textbox', { name: 'Edit prepared text' }).inputValue();
+  expect(draft.length).toBeGreaterThan(30);
+  expect(draft.split(/\s+/).length).toBeLessThanOrEqual(100);
+  expect(draft).toMatch(/bonjour|merci|réunion|présence/i);
+  await info.attach('local-draft', { body: draft, contentType: 'text/plain' });
+  await page.getByRole('button', { name: 'Approve action', exact: true }).click();
+  await expect(page.locator('.result-panel .formatted-text')).toHaveText(draft);
+  await page
+    .getByLabel('Context text', { exact: true })
+    .fill(
+      'La photosynthèse se déroule dans les chloroplastes. La chlorophylle capte la lumière solaire. La plante transforme le dioxyde de carbone et l’eau en glucose. Le glucose fournit de l’énergie à la plante. De l’oxygène est libéré dans l’atmosphère. Les racines absorbent l’eau du sol.',
+    );
+  await page.getByRole('button', { name: 'Quiz me', exact: true }).click();
+  await expect(page.locator('.result-panel fieldset').first()).toBeVisible({ timeout: 120_000 });
+  await expect(page.locator('.result-panel fieldset').first().getByRole('radio')).toHaveCount(4);
+  for (const text of await page
+    .locator('.result-panel fieldset')
+    .first()
+    .locator('.quiz-option span')
+    .allTextContents()) {
+    const answer = text.replace(/^[A-D]\.\s*/, '').trim();
+    expect(answer.length).toBeGreaterThan(1);
+    expect(answer).not.toMatch(/^[A-D]$/i);
+  }
+  await page.locator('.result-panel fieldset').first().getByRole('radio').first().check();
+  await expect(page.locator('.result-panel fieldset').first().getByRole('status')).toBeVisible();
+  await expect(
+    page.locator('.result-panel fieldset').first().getByRole('radio').first(),
+  ).toBeDisabled();
+});
+
+test('execution windows reopen saved context and results and recover a pending question', async ({
+  page,
+  session,
+}) => {
+  await page.goto(session.url);
+  test.skip(
+    !(await page.getByText('Local assistant', { exact: true }).count()),
+    'Requires live mode',
+  );
+  await page.getByText('Use specific text or a local document').click();
+  await page
+    .getByLabel('Context text', { exact: true })
+    .fill('A captured context for the dedicated window.');
+  await page.getByRole('button', { name: 'Save a note', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Open current action' })).toBeVisible();
+  const [execution] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Open current action' }).click(),
+  ]);
+  await expect(execution.getByRole('heading', { name: 'Save a note', exact: true })).toBeVisible();
+  await execution
+    .getByLabel('Edit prepared text')
+    .fill('## Verified note\n\n- **Actual** content\n- <img src=x onerror=alert(1)>');
+  await execution.getByRole('button', { name: 'Approve action', exact: true }).click();
+  await expect(execution.getByRole('heading', { name: 'Verified note' })).toBeVisible();
+  await expect(execution.locator('.formatted-text strong')).toHaveText('Actual');
+  await expect(execution.locator('.formatted-text img')).toHaveCount(0);
+  await execution.getByText('Explicit text', { exact: true }).click();
+  await expect(execution.locator('.context-preview pre')).toHaveText(
+    'A captured context for the dedicated window.',
+  );
+  await execution.close();
+  await page.reload();
+  const [reopened] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: /Save a note.*Completed/ }).click(),
+  ]);
+  await expect(reopened.getByRole('heading', { name: 'Verified note' })).toBeVisible();
+  await reopened.close();
+  await page.getByText('Use specific text or a local document').click();
+  await page
+    .getByLabel('Context text', { exact: true })
+    .fill('Bonjour, peux-tu confirmer ta présence ?');
+  await page.getByRole('button', { name: 'Draft a reply', exact: true }).click();
+  const [question] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Open current action' }).click(),
+  ]);
+  await expect(question.getByRole('heading', { name: 'What should the reply say?' })).toBeVisible();
+  await question.close();
+  const [recovered] = await Promise.all([
+    page.waitForEvent('popup'),
+    page.getByRole('button', { name: 'Open current action' }).click(),
+  ]);
+  await expect(
+    recovered.getByRole('heading', { name: 'What should the reply say?' }),
+  ).toBeVisible();
+  await recovered.getByRole('button', { name: 'Cancel current action' }).click();
+  await expect(recovered.getByText('Action cancelled. No result was saved.')).toBeVisible();
+  const records = (await readFile(session.audit, 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  expect(records.map((run) => run.status)).toEqual(['done', 'cancelled']);
+  await recovered.close();
 });

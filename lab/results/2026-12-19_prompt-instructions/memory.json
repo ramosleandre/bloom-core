@@ -1,0 +1,25 @@
+{
+  "service": "bloom-model.scope",
+  "scope": {
+    "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/bloom-model.scope",
+    "MemoryCurrent": "272412672",
+    "MemoryPeak": "1678950400",
+    "MemoryMax": "2147483648",
+    "MemorySwapMax": "134217728",
+    "ActiveState": "active"
+  },
+  "memory_events_cumulative": {
+    "low": "0",
+    "high": "10558",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0"
+  },
+  "resident_models_after_checks": {
+    "models": []
+  },
+  "peak_scope": "Cumulative pre-existing service peak, not a phase-specific peak measurement.",
+  "practice": "One existing model/request at a time, keep_alive=0, no native compilation or extra weights.",
+  "available_ram_admission_threshold_added": false
+}

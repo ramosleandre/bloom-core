@@ -79,3 +79,33 @@ quality: ## Dated quality report, baseline in December and final in May (lab/res
 	  echo; echo "## pyright"; uv run pyright 2>&1 | tail -1; \
 	  echo; echo "## test coverage"; uv run pytest --cov=bloom --cov-report=term 2>&1 | tail -25; \
 	} > $$f; echo "Report written: $$f"
+
+.PHONY: ui-live ui-live-preview model-setup model-serve browser-setup doctor
+ui-live: ui-build ## Run the real local assistants (GNOME uses XWayland)
+	GDK_BACKEND=x11 uv run $(ENV) python -m bloom --desktop --live
+
+ui-live-preview: ui-build ## Browser development preview with real local actions
+	uv run $(ENV) python -m bloom --ui --live
+
+model-setup: ## Install a project-local CPU Ollama runtime and download the local model
+	uv run shell/scripts/model_setup.py
+
+model-serve: ## Run the project-local model server in the foreground
+	uv run python shell/scripts/model_serve.py
+
+browser-setup: ## Register the local Firefox/Chromium capture host
+	uv run python shell/scripts/browser_setup.py
+
+doctor: ## Check local assistant prerequisites
+	uv run python shell/scripts/doctor.py
+
+.PHONY: browser-test-firefox ui-live-gnome
+browser-test-firefox: ## Validate Firefox capture with a separate headless profile (geckodriver required)
+	uv run python shell/scripts/test_firefox_capture.py
+
+ui-live-gnome: gnome-ready ui-build ## Real assistants with verified GNOME shortcut/cursor integration
+	GDK_BACKEND=x11 uv run $(ENV) python -m bloom --desktop --live
+
+.PHONY: capture-setup
+capture-setup: ## Enable standard GNOME accessibility (no screen reader or remote desktop)
+	gsettings set org.gnome.desktop.interface toolkit-accessibility true

@@ -1,9 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { LiveResults, LiveWorkspace } from './LiveWorkspace';
+import { ExecutionView } from './ExecutionView';
+import { ProcessingStatus } from './ProcessingStatus';
+import { useExecutionFlow } from './useExecutionFlow';
 import { ActivityView } from './ActivityView';
 import { ApprovalPanel } from './ApprovalPanel';
 import { useBridge } from './bridge';
+import type { StartCommand } from './contracts.generated';
 import { Dialog } from './Dialog';
 import { BloomMark, Icon } from './Icons';
 import { PieMenu } from './PieMenu';
@@ -42,14 +47,18 @@ export function App() {
   const [submitted, setSubmitted] = useState(false);
   const [nativePie, setNativePie] = useState(isTauri());
   const [nativeError, setNativeError] = useState<string | null>(null);
+  const [executionFallback, setExecutionFallback] = useState(false);
   const [previewSelection, setPreviewSelection] = useState('');
   const shownAt = useRef<string | null>(null);
   const submitting = useRef(false);
   const starting = useRef(false);
   const previousPhase = useRef(state.phase);
   const pieWindow = new URLSearchParams(location.search).get('view') === 'pie';
+  const runWindow = new URLSearchParams(location.search).get('view') === 'run';
+  const executionId = new URLSearchParams(location.search).get('execution');
   const busy = state.phase !== 'idle';
   const connected = connection === 'connected';
+  const live = state.mode === 'live';
   const plan = state.plan;
   const latestPlan = plan ?? state.history.find((run) => run.plan)?.plan;
   const phaseId = `${state.phase}:${plan?.request_id ?? ''}:${state.approval?.run_id ?? ''}`;
@@ -81,25 +90,58 @@ export function App() {
     return () => window.removeEventListener('storage', syncPreferences);
   }, []);
 
+  const openExecution = useCallback(
+    async (id: string) => {
+      if (isTauri()) {
+        return invoke<void>('open_execution', {
+          executionId: id,
+          activeExecutionId: busy ? state.execution_id : null,
+        }).catch((error: unknown) => {
+          setNativeError(String(error));
+          setExecutionFallback(true);
+          invoke('show_main').catch(() => {});
+        });
+      } else {
+        const url = new URL(location.href);
+        url.searchParams.set('view', 'run');
+        url.searchParams.set('execution', id);
+        url.hash = new URLSearchParams({
+          token: sessionStorage.getItem('bloom.launch-token') ?? '',
+        }).toString();
+        window.open(url, `bloom-${id}`, 'width=560,height=680');
+      }
+    },
+    [busy, state.execution_id],
+  );
   const start = useCallback(
-    (prepared = false) => {
-      if (!connected || busy || starting.current) return;
+    (prepared = false, input?: Partial<StartCommand>) => {
+      if (!connected) return;
+      if (busy) {
+        if (live && state.execution_id && !input) openExecution(state.execution_id);
+        return;
+      }
+      if (starting.current) return;
       starting.current = true;
       const launch = () => {
-        if (!send({ type: 'start' })) starting.current = false;
+        if (!send({ type: 'start', text: null, file_path: null, action_id: null, ...input }))
+          starting.current = false;
       };
       if (isTauri() && !prepared) invoke('prepare_pie').then(launch).catch(launch);
       else launch();
     },
-    [connected, busy, send],
+    [connected, busy, send, live, state.execution_id, openExecution],
   );
-  const shortcutStatus = useNativeShortcut(start, prefs.shortcut && connected, !pieWindow);
+  const shortcutStatus = useNativeShortcut(
+    start,
+    prefs.shortcut && connected,
+    !pieWindow && !runWindow,
+  );
   const onShown = useCallback((at: string) => {
     shownAt.current = at;
   }, []);
   const choose = useCallback(
     (actionId: string | null) => {
-      if (!plan || submitting.current) return;
+      if (!plan || state.phase !== 'choice' || submitting.current) return;
       const sent = send({
         type: 'choice',
         request_id: plan.request_id,
@@ -111,14 +153,18 @@ export function App() {
       submitting.current = sent;
       setSubmitted(sent);
     },
-    [plan, send],
+    [plan, send, state.phase],
   );
   const respond = useCallback(
-    (verdict: 'approve' | 'reject') => {
+    (verdict: 'approve' | 'reject', editedText?: string) => {
       if (!state.approval || submitting.current) return;
       const sent = send({
         type: 'approval',
-        response: { run_id: state.approval.run_id, verdict, edited_args: null },
+        response: {
+          run_id: state.approval.run_id,
+          verdict: editedText === undefined ? verdict : 'edit',
+          edited_args: editedText === undefined ? null : { text: editedText },
+        },
       });
       submitting.current = sent;
       setSubmitted(sent);
@@ -144,7 +190,13 @@ export function App() {
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
+      if (runWindow && isTauri() && event.key === 'Escape') {
+        event.preventDefault();
+        invoke('close_execution').catch((error: unknown) => setNativeError(String(error)));
+        return;
+      }
       if (
+        !runWindow &&
         prefs.shortcut &&
         !shortcutStatus.registered &&
         (event.ctrlKey || event.metaKey) &&
@@ -156,10 +208,10 @@ export function App() {
     }
     window.addEventListener('keydown', shortcut);
     return () => window.removeEventListener('keydown', shortcut);
-  }, [start, prefs.shortcut, shortcutStatus.registered]);
+  }, [start, prefs.shortcut, shortcutStatus.registered, runWindow]);
 
   useEffect(() => {
-    if (!isTauri() || pieWindow) return;
+    if (!isTauri() || pieWindow || runWindow || live) return;
     if (state.phase === 'choice') {
       invoke<boolean>('show_pie')
         .then((anchored) => {
@@ -175,13 +227,29 @@ export function App() {
           );
         });
     } else if (previousPhase.current === 'choice') {
-      invoke('hide_pie', { approval: state.phase === 'approval' }).catch(() => {});
+      invoke('hide_pie', { approval: !live && state.phase === 'approval' }).catch(() => {});
     }
     previousPhase.current = state.phase;
-  }, [state.phase, pieWindow]);
+  }, [state.phase, pieWindow, runWindow, live]);
+
+  useExecutionFlow(state, connected, isTauri() && !pieWindow && !runWindow && live, {
+    open: openExecution,
+    fail: (message) => {
+      setNativeError(message);
+      setNativePie(false);
+      setExecutionFallback(true);
+      invoke('show_main').catch(() => {});
+    },
+  });
+
+  useEffect(() => {
+    if (isTauri() && pieWindow && !connected)
+      invoke('hide_pie', { approval: false }).catch(() => {});
+  }, [pieWindow, connected]);
 
   const menuVisible = state.phase === 'choice' && plan && (!nativePie || pieWindow);
-  const approvalVisible = state.phase === 'approval' && state.approval && !pieWindow;
+  const approvalVisible =
+    !live && state.phase === 'approval' && state.approval && !pieWindow && !runWindow;
   const modalVisible = Boolean(menuVisible || approvalVisible);
 
   const interaction = (
@@ -228,7 +296,9 @@ export function App() {
           )}
           {!pieWindow && (
             <p className="dialog-footnote">
-              Simulated context · Your selection is sent to the Python core
+              {live
+                ? 'Captured context · Local processing'
+                : 'Simulated context · Your selection is sent to the Python core'}
             </p>
           )}
         </Dialog>
@@ -244,15 +314,41 @@ export function App() {
             request={state.approval!}
             onRespond={respond}
             disabled={submitted || !connected}
+            live={live}
           />
         </Dialog>
       )}
     </>
   );
 
+  if (runWindow && executionId)
+    return (
+      <main className="execution-shell">
+        {!connected && (
+          <p role="alert">
+            Bloom is disconnected. Reconnecting… Restart Bloom if the connection does not return.
+          </p>
+        )}
+        {(error || nativeError) && <p role="alert">{error ?? nativeError}</p>}
+        <ExecutionView
+          state={state}
+          executionId={executionId}
+          answer={(request_id, answer) => send({ type: 'answer', request_id, answer })}
+          approve={respond}
+          cancel={() => send({ type: 'cancel', execution_id: executionId })}
+          save={(text) => start(false, { text, action_id: 'notes.save' })}
+          reuse={(action_id, text) => start(false, { text, action_id })}
+          retry={(input) => start(false, input)}
+        />
+      </main>
+    );
+
   if (pieWindow)
     return (
       <div className="floating-pie-root">
+        {live && connected && ['starting', 'preparing'].includes(state.phase) && (
+          <ProcessingStatus state={state} follow />
+        )}
         {interaction}
         {!connected && (
           <div className="floating-disconnected" role="alert">
@@ -268,7 +364,11 @@ export function App() {
 
   return (
     <>
-      <div className="app-layout" inert={modalVisible || undefined}>
+      <div
+        className="app-layout workspace-shell"
+        data-page={page}
+        inert={modalVisible || undefined}
+      >
         <aside className="sidebar">
           <a
             className="brand"
@@ -284,7 +384,7 @@ export function App() {
               bloom<span className="brand-period">.</span>
             </span>
           </a>
-          <div className="workspace-label">YOUR WORKSPACE</div>
+          <div className="workspace-label">Workspace</div>
           <nav aria-label="Main navigation">
             {(
               [
@@ -328,16 +428,24 @@ export function App() {
           </div>
         </aside>
         <div className="main-shell">
-          <header className="topbar">
-            <div className="breadcrumb">
-              Workspace <span>/</span>{' '}
-              <strong>
-                {page === 'activity' ? 'Overview' : page === 'pie' ? 'Pie menu' : 'Preferences'}
-              </strong>
+          <header className="workspace-header">
+            <div>
+              <h1>
+                {page === 'activity' ? 'Activity' : page === 'pie' ? 'Pie menu' : 'Preferences'}
+              </h1>
+              <span className="workspace-mode">{live ? 'Local assistant' : 'Demo mode'}</span>
             </div>
-            <div className="session-badge">
-              <span /> LOCAL DEMO SESSION
-            </div>
+            {page === 'activity' && (
+              <button
+                className="button primary"
+                onClick={() => start()}
+                disabled={!connected || busy}
+              >
+                <Icon name="play" size={16} />
+                {busy ? 'Action in progress' : live ? 'Capture context' : 'Start a demo'}
+                <span className="button-shortcut">{shortcutLabel}</span>
+              </button>
+            )}
           </header>
           <main className="main-content">
             {(error || nativeError) && (
@@ -376,143 +484,81 @@ export function App() {
             )}
             {page === 'activity' && (
               <>
-                <section className="hero">
-                  <div className="hero-copy">
-                    <p className="eyebrow">
-                      <span className="tiny-flower">✳</span> A LITTLE LESS FRICTION
-                    </p>
-                    <h1>
-                      A little closer to
-                      <br />
-                      <span>your next action.</span>
-                    </h1>
-                    <p className="hero-description">
-                      The right suggestion, in the right moment.
-                      <br />
-                      You choose what happens next.
-                    </p>
-                    <div className="hero-actions">
-                      <button
-                        className="button primary"
-                        onClick={() => start()}
-                        disabled={!connected || busy}
-                      >
-                        <Icon name="play" size={16} />
-                        {busy ? 'Demo in progress' : 'Start a demo'}
-                        <span className="button-shortcut">{shortcutLabel}</span>
-                      </button>
-                      <span className="hero-note">A safe place to try Bloom.</span>
-                    </div>
-                  </div>
-                  <div className="hero-art" aria-hidden="true">
-                    <div className="art-orbit orbit-one" />
-                    <div className="art-orbit orbit-two" />
-                    <div className="art-orbit orbit-three" />
-                    <BloomMark />
-                    <span className="art-dot dot-one" />
-                    <span className="art-dot dot-two" />
-                    <span className="art-label">CONTEXT → POSSIBILITY</span>
-                  </div>
-                </section>
-                <section className="session-overview" aria-label="Session overview">
-                  <div className="overview-item">
-                    <span className="overview-icon">
-                      <Icon name="terminal" />
-                    </span>
+                {busy && (
+                  <div className="workspace-current" role="status">
                     <div>
-                      <span>DECISION ENGINE</span>
-                      <strong>{latestPlan?.decided_by ?? 'Application-based rules'}</strong>
-                    </div>
-                    <span className="subtle-tag">Local</span>
-                  </div>
-                  <div className="overview-item">
-                    <span className="overview-icon">
-                      <Icon name="pie" />
-                    </span>
-                    <div>
-                      <span>CONTEXTUAL SUGGESTIONS</span>
+                      <span className="status-dot online" />
                       <strong>
-                        {latestPlan
-                          ? `${latestPlan.candidates.length} actions in your pie`
-                          : 'Ready for your first run'}
+                        {state.phase === 'starting' || state.phase === 'preparing'
+                          ? 'Preparing your action…'
+                          : state.phase === 'choice'
+                            ? 'Waiting for your choice'
+                            : state.phase === 'question'
+                              ? 'Waiting for your answer'
+                              : 'Waiting for your approval'}
                       </strong>
                     </div>
-                  </div>
-                  <div className="overview-item">
-                    <span className="overview-icon">
-                      <Icon name="shield" />
-                    </span>
-                    <div>
-                      <span>HUMAN CONTROL</span>
-                      <strong>You approve risky actions</strong>
-                    </div>
-                  </div>
-                </section>
-                {busy && (
-                  <div className="live-run" role="status">
-                    <span className="status-dot online" />
-                    <strong>
-                      {state.phase === 'starting'
-                        ? 'Preparing your suggestions…'
-                        : state.phase === 'choice'
-                          ? 'Waiting for your choice'
-                          : 'Waiting for your approval'}
-                    </strong>
-                    <span>The Python run is paused for your input.</span>
+                    {live && state.execution_id && (
+                      <button
+                        className="button secondary"
+                        onClick={() => openExecution(state.execution_id!)}
+                      >
+                        Open current action
+                      </button>
+                    )}
                   </div>
                 )}
-                <div className="overview-grid">
-                  <ActivityView history={state.history} warning={state.history_warning} />
-                  <aside className="explanation-card">
-                    <div className="explanation-icon">
-                      <BloomMark />
-                    </div>
-                    <p className="eyebrow">UNDER THE SURFACE</p>
-                    <h2>
-                      Small steps.
-                      <br />
-                      Clear intentions.
-                    </h2>
-                    <p>Follow a demo from context to action.</p>
-                    <ol className="flow-steps">
-                      <li>
-                        <span>01</span>
-                        <div>
-                          <strong>Gather context</strong>
-                          <p>A fictional email in Apple Mail.</p>
-                        </div>
-                      </li>
-                      <li>
-                        <span>02</span>
-                        <div>
-                          <strong>Suggest a next step</strong>
-                          <p>Rules rank the available actions.</p>
-                        </div>
-                      </li>
-                      <li>
-                        <span>03</span>
-                        <div>
-                          <strong>You make the call</strong>
-                          <p>Choose, review, approve or cancel.</p>
-                        </div>
-                      </li>
-                      <li>
-                        <span>04</span>
-                        <div>
-                          <strong>Keep a clear record</strong>
-                          <p>The outcome is saved locally.</p>
-                        </div>
-                      </li>
-                    </ol>
-                    <div className="demo-note">
-                      <Icon name="info" size={16} />
-                      <p>
-                        This is a connected prototype. Screen capture and action execution are
-                        simulated.
-                      </p>
-                    </div>
-                  </aside>
-                </div>
+                {live &&
+                  (!isTauri() || executionFallback) &&
+                  state.execution_id &&
+                  ['question', 'preparing', 'approval'].includes(state.phase) && (
+                    <ExecutionView
+                      state={state}
+                      executionId={state.execution_id}
+                      answer={(request_id, answer) => send({ type: 'answer', request_id, answer })}
+                      approve={respond}
+                      cancel={() => send({ type: 'cancel', execution_id: state.execution_id })}
+                      save={(text) => start(false, { text, action_id: 'notes.save' })}
+                      reuse={(action_id, text) => start(false, { text, action_id })}
+                      retry={(input) => start(false, input)}
+                    />
+                  )}
+                {live && <LiveWorkspace state={state} start={(input) => start(false, input)} />}
+                <ActivityView
+                  history={state.history}
+                  executions={state.executions}
+                  warning={state.history_warning}
+                  live={live}
+                  openExecution={
+                    live
+                      ? (runId) => {
+                          const record = state.executions.find((item) => item.run_id === runId);
+                          openExecution(record?.execution_id ?? runId);
+                        }
+                      : undefined
+                  }
+                />
+                {live && (!isTauri() || executionFallback) && (
+                  <LiveResults state={state} start={(input) => start(false, input)} />
+                )}
+                <details className="workspace-help">
+                  <summary>Using Bloom</summary>
+                  <ol>
+                    <li>
+                      {live
+                        ? 'Select text in your browser and use the shortcut to capture it.'
+                        : 'Start a demo to use a fictional email context.'}
+                    </li>
+                    <li>Choose an action in the pie menu.</li>
+                    <li>Answer any questions and review actions that need approval.</li>
+                    <li>Reopen past results from Activity.</li>
+                  </ol>
+                  <p>
+                    {live
+                      ? 'Context capture depends on application accessibility. You can also provide text or a local document.'
+                      : 'Demo mode simulates context capture and action execution.'}
+                  </p>
+                </details>
               </>
             )}
             {page === 'pie' && (
@@ -530,7 +576,9 @@ export function App() {
                         <p>
                           {latestPlan
                             ? `Actual suggestions from ${latestPlan.decided_by}`
-                            : 'Start a demo to receive your first suggestions.'}
+                            : live
+                              ? 'Capture context to receive your first suggestions.'
+                              : 'Start a demo to receive your first suggestions.'}
                         </p>
                       </div>
                       <span className="subtle-tag">Preview</span>
@@ -554,7 +602,7 @@ export function App() {
                     )}
                     <p className="preview-caption" role="status">
                       {previewSelection
-                        ? `Preview selection: ${previewSelection}. Start a demo to submit a real choice.`
+                        ? `Preview selection: ${previewSelection}. ${live ? 'Capture context' : 'Start a demo'} to submit a real choice.`
                         : 'Preview interactions do not submit an action.'}
                     </p>
                   </section>
@@ -588,7 +636,7 @@ export function App() {
                       disabled={!connected || busy}
                     >
                       <Icon name="play" size={16} />
-                      Try a live demo
+                      {live ? 'Capture context' : 'Try a live demo'}
                     </button>
                     <p className="settings-footnote">
                       Use arrows to navigate, Enter to choose, or Escape to close.
@@ -599,16 +647,12 @@ export function App() {
             )}
             {page === 'settings' && (
               <>
-                <div className="page-heading">
-                  <p className="eyebrow">A SPACE THAT FEELS LIKE YOU</p>
-                  <h1>A few thoughtful defaults.</h1>
-                  <p>Preferences are saved on this device.</p>
-                </div>
+                <p className="preferences-intro">Preferences are saved on this device.</p>
                 <section className="preferences-card">
                   <div className="preference-row">
                     <div>
                       <h3>Accent color</h3>
-                      <p>A quiet touch of color throughout Bloom.</p>
+                      <p>Choose the accent used for controls and selection.</p>
                     </div>
                     <div className="accent-options">
                       <button
@@ -632,7 +676,7 @@ export function App() {
                   <div className="preference-row">
                     <div>
                       <h3>Reduce motion</h3>
-                      <p>Keep transitions and decorative movement still.</p>
+                      <p>Disable animation and transitions.</p>
                     </div>
                     <input
                       className="toggle"
@@ -662,7 +706,7 @@ export function App() {
                   <div className="preference-row">
                     <div>
                       <h3>Connection</h3>
-                      <p>The interface communicates with a Python core on your device.</p>
+                      <p>Connection to the local Python core.</p>
                     </div>
                     <span className={`connection-label ${connected ? 'connected' : ''}`}>
                       <span className={`status-dot ${connected ? 'online' : ''}`} />
@@ -674,17 +718,11 @@ export function App() {
                   <Icon name="info" size={18} />
                   <p>
                     The pie floats above your workspace. Escape, the centre button or clicking away
-                    dismisses it. Approval brings you back to this window.
+                    dismisses it. Questions and results open in a dedicated window.
                   </p>
                 </div>
               </>
             )}
-            <footer className="main-footer">
-              <span>
-                <BloomMark /> Thoughtful assistance. Human control.
-              </span>
-              <span>Built to stay close.</span>
-            </footer>
           </main>
         </div>
       </div>

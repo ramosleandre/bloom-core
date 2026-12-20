@@ -1,0 +1,73 @@
+[
+  {
+    "case": "science",
+    "action": "text.summarize",
+    "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "result": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "words": 22,
+    "format_pass": true,
+    "content_checks": {
+      "shorter_than_source": true,
+      "verbatim_facts": true,
+      "retains_process": true
+    },
+    "quality_pass": true,
+    "seconds": 14.6,
+    "model_attempts": [
+      "{\n  \"indices\": [1, 2]\n}"
+    ]
+  },
+  {
+    "case": "science",
+    "action": "study.sheet",
+    "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "result": "## Idée centrale\nLa photosynthèse se déroule dans les chloroplastes des cellules végétales.\n\n## Développement\nLa chlorophylle capte l'énergie lumineuse.\n\n## À retenir\nLa lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "words": 32,
+    "format_pass": true,
+    "content_checks": {
+      "verbatim_facts": true,
+      "retains_process": true,
+      "connected_sections": true
+    },
+    "quality_pass": true,
+    "seconds": 15.7,
+    "model_attempts": [
+      "{\n  \"indices\": [0, 1, 2]\n}"
+    ]
+  },
+  {
+    "case": "science",
+    "action": "study.quiz",
+    "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "result": "{\"warning\":null,\"questions\":[{\"question\":\"Complète selon le texte : La photosynthèse se déroule dans les chloroplastes des […].\",\"options\":[\"photosynthèse\",\"chloroplastes\",\"racines\",\"cellules végétales\"],\"answer\":3,\"explanation\":\"Le passage donne la réponse.\",\"evidence\":\"La photosynthèse se déroule dans les chloroplastes des cellules végétales.\"},{\"question\":\"Complète selon le texte : De l'[…] est libéré au cours de ce processus.\",\"options\":[\"oxygène\",\"eau\",\"dioxyde de carbone\",\"glucose\"],\"answer\":0,\"explanation\":\"Le passage donne la réponse.\",\"evidence\":\"De l'oxygène est libéré au cours de ce processus.\"}]}",
+    "words": 80,
+    "format_pass": true,
+    "content_checks": {
+      "real_options": true,
+      "correct_answers_in_source": true
+    },
+    "quality_pass": true,
+    "seconds": 25.1,
+    "model_attempts": [
+      "{\n  \"questions\": [\n    {\n      \"sentence_index\": 0,\n      \"answer_text\": \"cellules végétales\",\n      \"wrong_1\": \"photosynthèse\",\n      \"wrong_2\": \"chloroplastes\",\n      \"wrong_3\": \"racines\"\n    },\n    {\n      \"sentence_index\": 5,\n      \"answer_text\": \"oxygène\",\n      \"wrong_1\": \"eau\",\n      \"wrong_2\": \"dioxyde de carbone\",\n      \"wrong_3\": \"glucose\"\n    }\n  ]\n}"
+    ]
+  },
+  {
+    "case": "science",
+    "action": "study.explain",
+    "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "result": "## Le sujet\nLa photosynthèse se déroule dans les chloroplastes des cellules végétales.\n\n## Un point pour comprendre\nLa chlorophylle capte l'énergie lumineuse.\n\n## Ce qu'il faut retenir\nLa lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "words": 37,
+    "format_pass": true,
+    "content_checks": {
+      "verbatim_facts": true,
+      "retains_process": true,
+      "connected_sections": true
+    },
+    "quality_pass": true,
+    "seconds": 15.7,
+    "model_attempts": [
+      "{\n  \"indices\": [0, 1, 2]\n}"
+    ]
+  }
+]

@@ -1,0 +1,67 @@
+[
+  {
+    "case": "science",
+    "action": "text.summarize",
+    "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "result": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "words": 22,
+    "format_pass": true,
+    "content_checks": {
+      "shorter_than_source": true,
+      "verbatim_facts": true,
+      "retains_process": true
+    },
+    "quality_pass": true,
+    "seconds": 14.9,
+    "model_attempts": [
+      "{\n  \"indices\": [1, 2]\n}"
+    ]
+  },
+  {
+    "case": "science",
+    "action": "study.sheet",
+    "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "result": "## Idée centrale\nLa photosynthèse se déroule dans les chloroplastes des cellules végétales.\n\n## Développement\nLa chlorophylle capte l'énergie lumineuse.\n\n## À retenir\nLa lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "words": 32,
+    "format_pass": true,
+    "content_checks": {
+      "verbatim_facts": true,
+      "retains_process": true,
+      "connected_sections": true
+    },
+    "quality_pass": true,
+    "seconds": 15.6,
+    "model_attempts": [
+      "{\n  \"indices\": [1, 2, 3]\n}"
+    ]
+  },
+  {
+    "case": "science",
+    "action": "study.quiz",
+    "error": "The local model could not prepare a valid source-based quiz. Try another passage.",
+    "format_pass": false,
+    "seconds": 48.0,
+    "model_attempts": [
+      "{\n  \"questions\": [\n    {\n      \"sentence_index\": 1,\n      \"answer_text\": \"capturing light energy\",\n      \"wrong_1\": \"absorbing water molecules\",\n      \"wrong_2\": \"transforming glucose into oxygen\",\n      \"wrong_3\": \"fixing carbon dioxide\"\n    }\n  ]\n}",
+      "{\n  \"questions\": [\n    {\n      \"sentence_index\": 1,\n      \"answer_text\": \"capturing light energy\"\n    },\n    {\n      \"sentence_index\": 2,\n      \"answer_text\": \"transforming water and carbon dioxide into glucose\",\n      \"wrong_1\": \"absorbing sunlight\",\n      \"wrong_2\": \"converting oxygen to glucose\",\n      \"wrong_3\": \"fixating nitrogen in the soil\"\n    }\n  ]\n}"
+    ]
+  },
+  {
+    "case": "science",
+    "action": "study.explain",
+    "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "result": "## Le sujet\nLa photosynthèse se déroule dans les chloroplastes des cellules végétales.\n\n## Un point pour comprendre\nLa chlorophylle capte l'énergie lumineuse.\n\n## Ce qu'il faut retenir\nLa lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+    "words": 37,
+    "format_pass": true,
+    "content_checks": {
+      "verbatim_facts": true,
+      "retains_process": true,
+      "connected_sections": true
+    },
+    "quality_pass": true,
+    "seconds": 15.8,
+    "model_attempts": [
+      "{\"indices\": [1, 2, 3]}"
+    ]
+  }
+]

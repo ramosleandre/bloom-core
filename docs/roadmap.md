@@ -7,8 +7,75 @@
 ## Where we are
 
 - Current version: **v0.0, foundation**
-- Next track deadline: **end of October**, the hard-problem note and the tech watch setup {O1}
-- Last updated: 2026-10-23
+- Next product checkpoint: **December 20**, real vertical slice; the reference Mac remains unvalidated.
+- Earlier October deliverables below remain open until actually reviewed and completed.
+- Last updated: 2026-12-19
+
+### Local assistants increment (2026-12-18)
+
+- [x] Real local note/draft actions, editable approval and local artifact results
+- [x] Local-only context assembly and a real Ollama generation adapter
+- [x] Message and reading actions, clarification and interactive quiz UI
+- [x] Firefox/Chromium connector: actual native-host selection/document capture on synthetic pages
+- [x] Live UI note creation checked against the actual saved file
+- [ ] Permanently signed Firefox extension distribution
+- [ ] Account-specific Gmail/Outlook layout validation and whole-document chunking
+- [ ] Writer, native Adobe and other-platform capture validation
+
+Setup and honest limits: [local assistants](local-assistants.md).
+
+### User-feedback follow-up (2026-12-19)
+
+- [x] Per-execution native window for questions, approval and results; Activity reopening with saved context
+- [x] Native lifecycle check: actual saved file, closing/reopening, pending question recovery and cancellation
+- [x] Bound execution views to three, preserve the active question, use an isolated memory-bounded model launcher
+- [x] Safe formatted result rendering and readable action labels for explicit and cancelled actions
+- [x] Local-model content review on three synthetic French passages and consolidated evidence for 12 outputs
+- [x] Discreet cursor status during capture/preparation; windows for questions, approval and results
+- [x] Shortcut cancellation controls, frozen-context retry and abrupt-disconnect handling
+- [x] Real native status focus/dimensions, interactive menu restoration and X11 cursor movement
+- [ ] Manual physical cursor following on GNOME and physical mixed-DPI/multi-monitor validation
+
+Flow checks and remaining limits: [processing flow evidence](evidence/processing-flow.md).
+
+- [x] Isolate active browser documents from hidden-tab selections; title/focus identity guards
+- [x] Firefox native/extension and Chromium older-tab regressions; 11 capture-tree checks in CI
+- [x] Foreground completion/reopening over a separate active app; release temporary priority on activation
+
+Evidence: [active context and foreground results](evidence/active-context-foreground.md).
+
+### Model instructions (2026-12-19)
+
+- [x] Centralize task instructions; clarify fidelity, language, concision and existing JSON fields
+- [x] Inspect actual local-model reading and direct-task outputs; record failures as well as valid formats
+- [ ] Resolve omitted reading mechanisms, weak quiz distractors and invented draft details
+
+The instruction increment does not establish improved overall relevance. Scope and observed
+limits: [model instructions](model-instructions.md) and [evidence](evidence/prompt-instructions.md).
+
+### Interface refinement (2026-12-19)
+
+- [x] Activity-first layout and compact manual input, readable execution windows and preferences;
+  preserve the existing brand, pie and full execution flow
+- [x] Six unchanged pie renders, source/style preservation and readable native minimum sizes
+- [x] Browser/live file-history regressions and actual GNOME/X11 lifecycle checks
+
+Scope: [design proposal](interface-design-proposal.md). Validation:
+[UI refinement evidence](evidence/ui-refinement.md).
+
+- [x] Teammate setup/handoff: portable documentation paths, fresh-checkout guide, current
+  demo/live/UI/IPC instructions and explicit validation limits; local links and checks pass
+- [x] Pre-push ignore audit: private/generated artifacts excluded, templates/lockfiles/dated
+  evidence retained, with Git ignore checks and no already-tracked ignored files
+
+### Capture recovery (2026-12-20)
+
+- [x] Clarify pending missing-context questions; test manual/cancel recovery into a fresh capture
+- [x] Preserve Firefox inline formatted/link selections and partial ranges; reject unreadable
+  selection instead of substituting an unrelated paragraph
+
+Evidence: [capture recovery](evidence/capture-recovery.md). The pie and shortcut behavior are unchanged.
+
 
 ### D prototype available
 

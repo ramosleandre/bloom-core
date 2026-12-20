@@ -1,0 +1,7 @@
+{
+  "peak_bytes": 629456896,
+  "limit_bytes": 1153433600,
+  "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+  "cursor_source": "x11",
+  "cursor_movement_verified": true
+}

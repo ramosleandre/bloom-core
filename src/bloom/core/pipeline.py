@@ -7,6 +7,7 @@ we will extract an abstraction. Not before.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -64,6 +65,8 @@ async def handle_trigger(
     progress = _Progress(RunState(trigger=trigger))
     try:
         await _run(progress, surface, context, ranker, interface, budget_tokens, user_gate, approval_ttl)
+    except asyncio.CancelledError:
+        progress.update(status=RunStatus.CANCELLED)
     except Exception as exc:
         progress.update(status=RunStatus.FAILED, error=repr(exc))
     final = progress.state.model_copy(update={"timings_ms": progress.timings})
@@ -108,6 +111,8 @@ async def _run(
     #    so that the human approves the actual content (the written email), not an intent.
     with p.timed("resolve"):
         resolved = await surface.resolve(menu.action_id, bundle)
+    if resolved.action_id != menu.action_id:
+        raise ValueError("Resolved action does not match the user choice")
     with p.timed("assess"):
         contextual = await ranker.assess(bundle, resolved)
 
@@ -118,6 +123,7 @@ async def _run(
 
     if reasons:
         p.update(status=RunStatus.AWAITING_APPROVAL)
+        response_deadline = datetime.now(UTC) + approval_ttl
         response = await interface.ask_approval(
             ApprovalRequest(
                 run_id=p.state.run_id,
@@ -125,19 +131,37 @@ async def _run(
                 effective=effective,
                 preview=resolved.preview,
                 reasons=reasons,
-                expires_at=datetime.now(UTC) + approval_ttl,
+                expires_at=response_deadline,
             )
         )
         p.update(approval=response)
+        if response.run_id != p.state.run_id or datetime.now(UTC) >= response_deadline:
+            p.update(status=RunStatus.CANCELLED)
+            return
         if response.verdict == "reject":
             p.update(status=RunStatus.CANCELLED)
             return
         if response.verdict == "edit":
-            # Known debt (docs/evidence/tech-debt.md): revalidate the edited arguments.
-            resolved = resolved.model_copy(update={"args": response.edited_args or {}})
+            edits = response.edited_args or {}
+            if (
+                set(edits) != {"text"}
+                or not isinstance(edits["text"], str)
+                or not 0 < len(edits["text"].strip()) <= 200000
+            ):
+                raise ValueError("Only bounded action text can be edited")
+            if "text" not in resolved.args or menu.action_id == "calendar.add_event":
+                raise ValueError("This action cannot be edited")
+            resolved = resolved.model_copy(
+                update={"args": {**resolved.args, **edits}, "preview": edits["text"]}
+            )
+            p.update(chosen=resolved)
 
     # 8. The action runs (C)
     p.update(status=RunStatus.EXECUTING)
     with p.timed("execute"):
         result = await surface.execute(resolved)
-    p.update(status=RunStatus.DONE, result=result)
+    p.update(
+        status=RunStatus.DONE if result.ok else RunStatus.FAILED,
+        result=result,
+        error=None if result.ok else result.detail,
+    )

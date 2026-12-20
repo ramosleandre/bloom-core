@@ -1,4 +1,7 @@
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 
 use serde::Serialize;
 use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
@@ -16,6 +19,8 @@ struct PendingOverlay {
 
 #[derive(Default)]
 pub struct OverlayState {
+    pub progress: AtomicBool,
+    pub overlay_change: Mutex<()>,
     pending: Mutex<PendingOverlay>,
     shortcut_error: Mutex<Option<String>>,
     #[cfg(target_os = "linux")]
@@ -64,7 +69,7 @@ pub fn install_shortcut(app: &tauri::AppHandle) {
 
 fn trigger(app: &tauri::AppHandle, anchor: Option<PhysicalPosition<f64>>) {
     if let Some(pie) = app.get_webview_window("pie") {
-        if pie.is_visible().unwrap_or(false) {
+        if pie.is_visible().unwrap_or(false) && !app.state::<OverlayState>().progress.load(Ordering::Relaxed) {
             let _ = pie.emit("bloom-cancel", ());
             return;
         }
@@ -208,7 +213,72 @@ fn origin(cursor: f64, start: i32, available: u32, extent: u32) -> i32 {
         .clamp(start as f64, end as f64) as i32
 }
 
+fn follower_origin(cursor: f64, start: i32, available: u32, extent: u32, offset: f64) -> i32 {
+    let end = (i64::from(start) + i64::from(available) - i64::from(extent)).max(i64::from(start));
+    let preferred = if cursor + offset + f64::from(extent) <= f64::from(start) + f64::from(available) {
+        cursor + offset
+    } else {
+        cursor - offset - f64::from(extent)
+    };
+    preferred.round().clamp(f64::from(start), end as f64) as i32
+}
+
+pub fn position_progress(app: &tauri::AppHandle, window: &WebviewWindow) -> Result<(), String> {
+    let Some(cursor) = desktop_cursor(app) else {
+        window.set_size(tauri::LogicalSize::new(280.0, 64.0)).map_err(|e| e.to_string())?;
+        return window.center().map_err(|e| e.to_string());
+    };
+    let monitor = window.monitor_from_point(cursor.x, cursor.y).map_err(|e| e.to_string())?
+        .ok_or("No monitor at cursor")?;
+    let area = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let width = ((280.0 * scale).round() as u32).min(area.size.width);
+    let height = ((64.0 * scale).round() as u32).min(area.size.height);
+    let size = PhysicalSize::new(width, height);
+    if window.inner_size().map_err(|e| e.to_string())? != size {
+        window.set_size(size).map_err(|e| e.to_string())?;
+    }
+    let position = PhysicalPosition::new(
+        follower_origin(cursor.x, area.position.x, area.size.width, width, 22.0 * scale),
+        follower_origin(cursor.y, area.position.y, area.size.height, height, 22.0 * scale),
+    );
+    if window.outer_position().ok() != Some(position) {
+        window.set_position(position).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn show_progress(app: tauri::AppHandle) -> Result<(), String> {
+    let state = app.state::<OverlayState>();
+    let _change = state.overlay_change.lock().unwrap();
+    let window = app.get_webview_window("pie").ok_or("Overlay unavailable")?;
+    if !state.progress.load(Ordering::Relaxed) {
+        state.progress.store(true, Ordering::Relaxed);
+        window.hide().map_err(|e| e.to_string())?;
+        window.set_focusable(false).map_err(|e| e.to_string())?;
+        window.set_ignore_cursor_events(true).map_err(|e| e.to_string())?;
+    }
+    position_progress(&app, &window)?;
+    window.show().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn move_progress(app: tauri::AppHandle) -> Result<(), String> {
+    let state = app.state::<OverlayState>();
+    let _change = state.overlay_change.lock().unwrap();
+    if state.progress.load(Ordering::Relaxed) {
+        if let Some(window) = app.get_webview_window("pie") {
+            position_progress(&app, &window)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn position(app: &tauri::AppHandle, pie: &WebviewWindow) -> Result<bool, String> {
+    // Restore menu dimensions even if global cursor lookup uses the centered fallback.
+    pie.set_size(tauri::LogicalSize::new(480.0, 480.0))
+        .map_err(|error| error.to_string())?;
     // Tao returns the placeholder (0, 0) on Wayland rather than a cursor lookup error.
     if native_wayland() {
         pie.center().map_err(|error| error.to_string())?;
@@ -247,7 +317,16 @@ pub fn position(app: &tauri::AppHandle, pie: &WebviewWindow) -> Result<bool, Str
 
 #[cfg(test)]
 mod tests {
-    use super::origin;
+    use super::{origin, follower_origin};
+
+    #[test]
+    fn follower_avoids_pointer_and_stays_on_negative_and_scaled_monitors() {
+        assert_eq!(follower_origin(800.0, 0, 1920, 280, 22.0), 822);
+        assert_eq!(follower_origin(1910.0, 0, 1920, 280, 22.0), 1608);
+        assert_eq!(follower_origin(-1910.0, -1920, 1920, 280, 22.0), -1888);
+        assert_eq!(follower_origin(2900.0, 0, 3000, 560, 44.0), 2296);
+        assert_eq!(follower_origin(4.0, 0, 200, 200, 22.0), 0);
+    }
 
     #[test]
     fn centers_and_keeps_the_whole_menu_on_the_monitor() {

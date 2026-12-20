@@ -1,0 +1,86 @@
+[
+  {
+    "case": "reply",
+    "action": "reply.draft",
+    "source": "Bonjour, peux-tu participer au point projet mardi à 14h ? Merci de confirmer.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "Je suis désolé, mais je ne pourrai pas participer le mardi prochain. Je serai disponible demain matin vers 9h si tu as besoin d'aide avec quelque chose d'autre.",
+    "model_calls": [
+      {
+        "instruction": "Write a reply in French, matching the received message's formality. Answer its request directly according to the user's intention below. When refusing without a supplied reason, give a polite refusal without an excuse. If asked to find another time, ask which other time works; supply no new date. Use 1 to 3 short sentences, at most 90 words. No invented reasons, availability, attachments or promises to follow up. Return only the message body, without a subject, signature, commentary or Markdown fence. This is a draft, not a sent message.\nUSER INTENTION: Decline politely and ask for another time without proposing a date.",
+        "raw": "Je suis désolé, mais je ne pourrai pas participer le mardi prochain. Je serai disponible demain matin vers 9h si tu as besoin d'aide avec quelque chose d'autre."
+      }
+    ],
+    "clarifications": [
+      {
+        "prompt": "What should the reply say?",
+        "answer": "Decline politely and ask for another time without proposing a date."
+      }
+    ]
+  },
+  {
+    "case": "translation",
+    "action": "text.translate",
+    "source": "Le lancement n'est pas confirmé. Léa attend encore la réponse de Karim. Ne réserve pas de salle avant son accord.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "The launch has not been confirmed yet. Lea is still waiting for Karim's response. Do not reserve a room before receiving his approval.",
+    "model_calls": [
+      {
+        "instruction": "TASK: translate the captured passage into English. Translate all of the passage, preserving its meaning, tone and paragraph structure. Keep names, numbers, dates, units, negations and uncertainty accurate. Do not summarize, explain, correct the author's claims or add information. Translate the passage only, not application names, window titles or source labels. Return only the translation, without a preface, heading, commentary or Markdown fence.",
+        "raw": "The launch has not been confirmed yet. Lea is still waiting for Karim's response. Do not reserve a room before receiving his approval."
+      }
+    ],
+    "clarifications": [
+      {
+        "prompt": "Translate into which language?",
+        "answer": "English"
+      }
+    ]
+  },
+  {
+    "case": "event-explicit",
+    "action": "calendar.add_event",
+    "source": "Point projet le 12 janvier 2027 : début à 14:00+01:00, fin à 15:00+01:00.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Bloom//Local Assistant//EN\r\nBEGIN:VEVENT\r\nUID:e19c1ba6-5304-47e8-a70f-8d01fc03cb75@bloom.local\r\nDTSTAMP:20261219T193020Z\r\nDTSTART:20270112T130000Z\r\nDTEND:20270112T140000Z\r\nSUMMARY:Projet Point\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    "model_calls": [
+      {
+        "instruction": "Return ONLY JSON with exactly the keys \"title\", \"start\", \"end\". Extract an event from the passage; use a short title in its language. CRITICAL: a weekday or 'next Tuesday' is not an absolute date. If a complete calendar date or an explicit UTC offset is missing, return null for BOTH start and end. Never supply a guessed date, current year, timezone or usual duration. If all details are explicit, format start/end as ISO 8601 date-times and preserve the given clock times and UTC offsets exactly. Do not convert timezones: +01:00 must stay +01:00, not Z. An unspecified end time is null. A missing title is null. Use only the passage, not application/window/URL metadata. No claim of event creation, prose, Markdown, code fences or extra keys.",
+        "raw": "{\n\"title\": \"Projet Point\",\n\"start\": \"2027-01-12T14:00:00+01:00\",\n\"end\": null\n}"
+      }
+    ],
+    "clarifications": [
+      {
+        "prompt": "Confirm the end date/time with UTC offset (example: 2027-01-12T14:00+01:00)",
+        "answer": "2027-01-12T15:00+01:00"
+      }
+    ]
+  },
+  {
+    "case": "event-ambiguous",
+    "action": "calendar.add_event",
+    "source": "Bonjour, faisons un point projet mardi prochain vers 14h. À bientôt.",
+    "model": "qwen2.5:1.5b",
+    "manual_review_required": true,
+    "result": "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Bloom//Local Assistant//EN\r\nBEGIN:VEVENT\r\nUID:360caf38-8bf3-4b11-9d1c-31a4aa9d4feb@bloom.local\r\nDTSTAMP:20261219T193034Z\r\nDTSTART:20270112T130000Z\r\nDTEND:20270112T140000Z\r\nSUMMARY:Projet meeting next Tuesday at 2:00 PM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n",
+    "model_calls": [
+      {
+        "instruction": "Return ONLY JSON with exactly the keys \"title\", \"start\", \"end\". Extract an event from the passage; use a short title in its language. CRITICAL: a weekday or 'next Tuesday' is not an absolute date. If a complete calendar date or an explicit UTC offset is missing, return null for BOTH start and end. Never supply a guessed date, current year, timezone or usual duration. If all details are explicit, format start/end as ISO 8601 date-times and preserve the given clock times and UTC offsets exactly. Do not convert timezones: +01:00 must stay +01:00, not Z. An unspecified end time is null. A missing title is null. Use only the passage, not application/window/URL metadata. No claim of event creation, prose, Markdown, code fences or extra keys.",
+        "raw": "{\n\"title\": \"Projet meeting next Tuesday at 2:00 PM\",\n\"start\": null,\n\"end\": null\n}"
+      }
+    ],
+    "clarifications": [
+      {
+        "prompt": "Confirm the start date/time with UTC offset (example: 2027-01-12T14:00+01:00)",
+        "answer": "2027-01-12T14:00+01:00"
+      },
+      {
+        "prompt": "Confirm the end date/time with UTC offset (example: 2027-01-12T14:00+01:00)",
+        "answer": "2027-01-12T15:00+01:00"
+      }
+    ]
+  }
+]

@@ -5,8 +5,10 @@ import json
 from pydantic import TypeAdapter
 
 from bloom.interface.bridge import (
+    AnswerCommand,
     ApprovalCommand,
     Authenticate,
+    CancelCommand,
     ChoiceCommand,
     ErrorEvent,
     StartCommand,
@@ -14,7 +16,14 @@ from bloom.interface.bridge import (
 )
 
 schema = TypeAdapter(
-    StateEvent | ErrorEvent | Authenticate | StartCommand | ChoiceCommand | ApprovalCommand
+    StateEvent
+    | ErrorEvent
+    | Authenticate
+    | StartCommand
+    | ChoiceCommand
+    | ApprovalCommand
+    | AnswerCommand
+    | CancelCommand
 ).json_schema(mode="serialization")
 # The wire format uses model_dump_json(exclude_unset=False): defaults are always present.
 for definition in schema.get("$defs", {}).values():

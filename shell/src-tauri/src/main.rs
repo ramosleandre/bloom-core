@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::sync::atomic::Ordering;
+
+mod executions;
 mod overlay;
 #[cfg(target_os = "linux")]
 mod gnome;
@@ -8,10 +11,16 @@ use overlay::{configure_shortcut, prepare_pie, OverlayState};
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 #[tauri::command]
-fn show_pie(app: tauri::AppHandle) -> Result<bool, String> {
+async fn show_pie(app: tauri::AppHandle) -> Result<bool, String> {
+    let state = app.state::<OverlayState>();
+    let _change = state.overlay_change.lock().unwrap();
     let pie = app
         .get_webview_window("pie")
         .ok_or("Pie overlay unavailable")?;
+    pie.hide().map_err(|error| error.to_string())?;
+    state.progress.store(false, Ordering::Relaxed);
+    pie.set_ignore_cursor_events(false).map_err(|e| e.to_string())?;
+    pie.set_focusable(true).map_err(|e| e.to_string())?;
     let anchored = overlay::position(&app, &pie)?;
     pie.show().map_err(|error| error.to_string())?;
     pie.set_focus().map_err(|error| error.to_string())?;
@@ -19,12 +28,15 @@ fn show_pie(app: tauri::AppHandle) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn hide_pie(app: tauri::AppHandle, approval: bool) -> Result<(), String> {
+async fn hide_pie(app: tauri::AppHandle, approval: bool) -> Result<(), String> {
+    let state = app.state::<OverlayState>();
+    let _change = state.overlay_change.lock().unwrap();
     if let Some(pie) = app.get_webview_window("pie") {
         pie.hide().map_err(|error| error.to_string())?;
     }
+    state.progress.store(false, Ordering::Relaxed);
     if approval {
-        show_main(app)?;
+        show_main(app.clone())?;
     }
     Ok(())
 }
@@ -46,12 +58,18 @@ fn main() {
 
     tauri::Builder::default()
         .manage(OverlayState::default())
+        .manage(executions::ExecutionWindows::default())
         .invoke_handler(tauri::generate_handler![
             show_pie,
             hide_pie,
             show_main,
             prepare_pie,
-            configure_shortcut
+            configure_shortcut,
+            executions::open_execution,
+            executions::close_execution,
+            executions::hide_execution,
+            overlay::show_progress,
+            overlay::move_progress
         ])
         .setup(|app| {
             #[cfg(target_os = "linux")]
@@ -87,6 +105,17 @@ fn main() {
                 .visible_on_all_workspaces(true)
                 .visible(false)
                 .build()?;
+            #[cfg(target_os = "linux")]
+            {
+                use gtk::prelude::WidgetExt;
+                // Tao's input-shape update requires a GdkWindow even before the first
+                // display. Realize the hidden overlay without mapping or focusing it.
+                pie.gtk_window()?.realize();
+                pie.with_webview(|webview| {
+                    // WebKitGTK otherwise requests a minimum height of 200 pixels.
+                    webview.inner().set_size_request(1, 1);
+                })?;
+            }
             let pie_handle = pie.clone();
             pie.on_window_event(move |event| {
                 let cancel = match event {
@@ -94,7 +123,8 @@ fn main() {
                         api.prevent_close();
                         true
                     }
-                    tauri::WindowEvent::Focused(false) => pie_handle.is_visible().unwrap_or(false),
+                    tauri::WindowEvent::Focused(false) => pie_handle.is_visible().unwrap_or(false)
+                        && !pie_handle.app_handle().state::<OverlayState>().progress.load(Ordering::Relaxed),
                     _ => false,
                 };
                 if cancel {

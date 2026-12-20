@@ -21,3 +21,24 @@ Objectives: **O1** tech watch and hard problem · **O2** structured and reliable
 | [`experts.md`](experts.md) | topics submitted to experts, and what we did with them | EXP |
 
 Elsewhere in the repository: raw measurements in `lab/results/`, dated quality reports in `lab/results/quality/`, CI history in the Actions tab.
+
+These are dated validation records. Historical raw logs can contain host/runtime paths;
+they are not setup instructions or proof of another machine's configuration. Use
+[Getting started](../getting-started.md) for portable commands and [PROGRESS.md](../../PROGRESS.md)
+for the current handoff. Documentation paths are relative to their containing file; commands
+start at the repository root unless a different working directory is stated.
+
+- [Local assistants validation](local-assistants.md): actual browser/native capture, local
+  model executions, real file writes and their explicit limits (2026-12-18).
+- [Reading quality and execution windows](reading-quality.md): user-feedback regressions,
+  actual content review, native lifecycle and bounded memory checks (2026-12-19).
+- [Discreet processing flow](processing-flow.md): cursor status, question/result transitions,
+  retry, disconnect, native GTK corrections and GNOME/X11 validation limits (2026-12-19).
+- [Active context and foreground results](active-context-foreground.md): reproduced hidden-tab
+  contamination, Firefox/Chromium isolation and priority over another active app (2026-12-19).
+- [Model instruction checks](prompt-instructions.md): task-specific prompts, actual raw/displayed
+  outputs and remaining relevance failures; no accuracy improvement claim (2026-12-19).
+- [Interface refinement](ui-refinement.md): activity/result/preferences redesign, preserved pie
+  pixels, live file/history recovery, GNOME/X11 lifecycle and bounded resource checks (2026-12-19).
+- [Capture recovery](capture-recovery.md): unsupported-app pending questions, fresh browser
+  capture recovery and actual Firefox rich/partial selection regression (2026-12-20).

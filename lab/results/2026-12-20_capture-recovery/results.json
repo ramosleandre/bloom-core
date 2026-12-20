@@ -1,0 +1,12 @@
+{
+  "date": "2026-12-20",
+  "data": "synthetic only; no user page content logged",
+  "diagnosis": "pending missing-context question survives an application switch until answered or cancelled",
+  "rich_text_before": {"expected_selection": "Photosynthesis uses sunlight to produce glucose.", "actual_text": "Plants release oxygen.", "issue": "inline accessible objects caused the selected paragraph to be discarded"},
+  "rich_text_after": {"native_firefox": "PASS document, paragraph, partial strong/link ranges, multiple paragraphs and hidden-tab isolation", "firefox_extension": "PASS same fixture and partial ranges"},
+  "python_tests": 85,
+  "node_capture_cases": 16,
+  "frontend_check": "PASS",
+  "combined_native_probe": {"direct_capture_matches": true, "native_trigger_capture_matches": true, "phase": "choice", "source": "selection", "missing_context_question": null, "oom_events": 0, "oom_kills": 0, "scope_limit_mib": 1200, "physical_key_synthesized": false},
+  "real_model_inference": false
+}

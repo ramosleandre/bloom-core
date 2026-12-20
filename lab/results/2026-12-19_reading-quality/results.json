@@ -1,0 +1,189 @@
+{
+  "date": "2026-12-19",
+  "model": "qwen2.5:1.5b",
+  "scope": "Three synthetic French passages; limited functional and content review, not an accuracy benchmark.",
+  "provenance": [
+    ".bloom/reading-quality-validated.json (summary, sheet, quiz)",
+    ".bloom/reading-quality-guided-final.json (guided reading)"
+  ],
+  "review": "All source excerpts and correct quiz answers checked against each source. The gaming quiz disclosed one verified question; news and science each had two. Cloze distractors can be grammatically weak. No broad relevance or learning-effect claim.",
+  "outputs": [
+    {
+      "case": "game",
+      "action": "text.summarize",
+      "source": "Hollow Knight est un jeu d'exploration en deux dimensions situé dans le royaume souterrain d'Hallownest. Le joueur découvre progressivement une carte dont les chemins sont reliés. Certaines zones restent inaccessibles jusqu'à l'obtention de nouvelles capacités de déplacement. Les combats contre les ennemis alternent avec des phases de plateforme. Les bancs permettent de se reposer et servent de points de retour après une défaite. L'article souligne que l'exploration et l'apprentissage des chemins comptent autant que la difficulté des combats.",
+      "result": "Hollow Knight est un jeu d'exploration en deux dimensions situé dans le royaume souterrain d'Hallownest. L'article souligne que l'exploration et l'apprentissage des chemins comptent autant que la difficulté des combats.",
+      "words": 30,
+      "format_pass": true,
+      "content_checks": {
+        "shorter_than_source": true,
+        "verbatim_facts": true,
+        "retains_subject": true
+      },
+      "quality_pass": true,
+      "seconds": 9.7
+    },
+    {
+      "case": "game",
+      "action": "study.sheet",
+      "source": "Hollow Knight est un jeu d'exploration en deux dimensions situé dans le royaume souterrain d'Hallownest. Le joueur découvre progressivement une carte dont les chemins sont reliés. Certaines zones restent inaccessibles jusqu'à l'obtention de nouvelles capacités de déplacement. Les combats contre les ennemis alternent avec des phases de plateforme. Les bancs permettent de se reposer et servent de points de retour après une défaite. L'article souligne que l'exploration et l'apprentissage des chemins comptent autant que la difficulté des combats.",
+      "result": "## Idée centrale\nHollow Knight est un jeu d'exploration en deux dimensions situé dans le royaume souterrain d'Hallownest.\n\n## Développement\nCertaines zones restent inaccessibles jusqu'à l'obtention de nouvelles capacités de déplacement.\n\n## À retenir\nL'article souligne que l'exploration et l'apprentissage des chemins comptent autant que la difficulté des combats.",
+      "words": 46,
+      "format_pass": true,
+      "content_checks": {
+        "verbatim_facts": true,
+        "retains_subject": true,
+        "connected_sections": true
+      },
+      "quality_pass": true,
+      "seconds": 10.7
+    },
+    {
+      "case": "game",
+      "action": "study.quiz",
+      "source": "Hollow Knight est un jeu d'exploration en deux dimensions situé dans le royaume souterrain d'Hallownest. Le joueur découvre progressivement une carte dont les chemins sont reliés. Certaines zones restent inaccessibles jusqu'à l'obtention de nouvelles capacités de déplacement. Les combats contre les ennemis alternent avec des phases de plateforme. Les bancs permettent de se reposer et servent de points de retour après une défaite. L'article souligne que l'exploration et l'apprentissage des chemins comptent autant que la difficulté des combats.",
+      "result": "{\"warning\":\"Une seule question a pu être vérifiée pour ce passage.\",\"questions\":[{\"question\":\"Complète selon le texte : Les bancs permettent de se reposer et servent de […] après une défaite.\",\"options\":[\"Bancs\",\"points de retour\",\"Compteur d'expérience\",\"Salle de jeu\"],\"answer\":1,\"explanation\":\"Le passage donne la réponse.\",\"evidence\":\"Les bancs permettent de se reposer et servent de points de retour après une défaite.\"}]}",
+      "words": 63,
+      "format_pass": true,
+      "content_checks": {
+        "real_options": true,
+        "correct_answers_in_source": true
+      },
+      "quality_pass": true,
+      "seconds": 38.0
+    },
+    {
+      "case": "attributed-news",
+      "action": "text.summarize",
+      "source": "Dans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur. Le ministère affirme que ce classement facilite la présentation des résultats électoraux. Le parti juge cette étiquette trompeuse et saisit le Conseil d'État. Dans l'extrait, le juge n'a pas encore rendu sa décision. La journaliste distingue une catégorie administrative utilisée pour les élections d'une définition scientifique de l'idéologie du parti. Elle rapporte les arguments des deux parties sans les présenter comme des faits établis ni prédire la décision du juge.",
+      "result": "Dans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur. Dans l'extrait, le juge n'a pas encore rendu sa décision.",
+      "words": 28,
+      "format_pass": true,
+      "content_checks": {
+        "shorter_than_source": true,
+        "verbatim_facts": true,
+        "preserves_pending_decision": true
+      },
+      "quality_pass": true,
+      "seconds": 10.4
+    },
+    {
+      "case": "attributed-news",
+      "action": "study.sheet",
+      "source": "Dans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur. Le ministère affirme que ce classement facilite la présentation des résultats électoraux. Le parti juge cette étiquette trompeuse et saisit le Conseil d'État. Dans l'extrait, le juge n'a pas encore rendu sa décision. La journaliste distingue une catégorie administrative utilisée pour les élections d'une définition scientifique de l'idéologie du parti. Elle rapporte les arguments des deux parties sans les présenter comme des faits établis ni prédire la décision du juge.",
+      "result": "## Idée centrale\nDans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur.\n\n## Développement\nLe parti juge cette étiquette trompeuse et saisit le Conseil d'État.\n\n## À retenir\nDans l'extrait, le juge n'a pas encore rendu sa décision.",
+      "words": 44,
+      "format_pass": true,
+      "content_checks": {
+        "verbatim_facts": true,
+        "preserves_pending_decision": true,
+        "connected_sections": true
+      },
+      "quality_pass": true,
+      "seconds": 11.0
+    },
+    {
+      "case": "attributed-news",
+      "action": "study.quiz",
+      "source": "Dans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur. Le ministère affirme que ce classement facilite la présentation des résultats électoraux. Le parti juge cette étiquette trompeuse et saisit le Conseil d'État. Dans l'extrait, le juge n'a pas encore rendu sa décision. La journaliste distingue une catégorie administrative utilisée pour les élections d'une définition scientifique de l'idéologie du parti. Elle rapporte les arguments des deux parties sans les présenter comme des faits établis ni prédire la décision du juge.",
+      "result": "{\"warning\":null,\"questions\":[{\"question\":\"Complète selon le texte : Dans cet exemple fictif, un parti conteste la […] que lui a attribuée le ministère de l'Intérieur.\",\"options\":[\"classement administrative\",\"étiquette trompeuse\",\"définition scientifique de l'idéologie\",\"catégorie électorale\"],\"answer\":3,\"explanation\":\"Le passage donne la réponse.\",\"evidence\":\"Dans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur.\"},{\"question\":\"Complète selon le texte : La journaliste distingue une […] utilisée pour les élections d'une définition scientifique de l'idéologie du parti.\",\"options\":[\"classement électorale\",\"étiquette trompeuse\",\"catégorie administrative\",\"définition scientifique de l'idéologie\"],\"answer\":2,\"explanation\":\"Le passage donne la réponse.\",\"evidence\":\"La journaliste distingue une catégorie administrative utilisée pour les élections d'une définition scientifique de l'idéologie du parti.\"}]}",
+      "words": 119,
+      "format_pass": true,
+      "content_checks": {
+        "real_options": true,
+        "correct_answers_in_source": true
+      },
+      "quality_pass": true,
+      "seconds": 41.9
+    },
+    {
+      "case": "science",
+      "action": "text.summarize",
+      "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+      "result": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+      "words": 22,
+      "format_pass": true,
+      "content_checks": {
+        "shorter_than_source": true,
+        "verbatim_facts": true,
+        "retains_process": true
+      },
+      "quality_pass": true,
+      "seconds": 10.5
+    },
+    {
+      "case": "science",
+      "action": "study.sheet",
+      "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+      "result": "## Idée centrale\nLa photosynthèse se déroule dans les chloroplastes des cellules végétales.\n\n## Développement\nLa chlorophylle capte l'énergie lumineuse.\n\n## À retenir\nLa lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+      "words": 32,
+      "format_pass": true,
+      "content_checks": {
+        "verbatim_facts": true,
+        "retains_process": true,
+        "connected_sections": true
+      },
+      "quality_pass": true,
+      "seconds": 11.3
+    },
+    {
+      "case": "science",
+      "action": "study.quiz",
+      "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+      "result": "{\"warning\":null,\"questions\":[{\"question\":\"Complète selon le texte : La […] se déroule dans les chloroplastes des cellules végétales.\",\"options\":[\"chloroplastes\",\"cellules végétales\",\"racines\",\"photosynthèse\"],\"answer\":3,\"explanation\":\"Le passage donne la réponse.\",\"evidence\":\"La photosynthèse se déroule dans les chloroplastes des cellules végétales.\"},{\"question\":\"Complète selon le texte : De l'[…] est libéré au cours de ce processus.\",\"options\":[\"oxygène\",\"eau\",\"dioxyde de carbone\",\"glucose\"],\"answer\":0,\"explanation\":\"Le passage donne la réponse.\",\"evidence\":\"De l'oxygène est libéré au cours de ce processus.\"}]}",
+      "words": 81,
+      "format_pass": true,
+      "content_checks": {
+        "real_options": true,
+        "correct_answers_in_source": true
+      },
+      "quality_pass": true,
+      "seconds": 19.8
+    },
+    {
+      "case": "game",
+      "action": "study.explain",
+      "source": "Hollow Knight est un jeu d'exploration en deux dimensions situé dans le royaume souterrain d'Hallownest. Le joueur découvre progressivement une carte dont les chemins sont reliés. Certaines zones restent inaccessibles jusqu'à l'obtention de nouvelles capacités de déplacement. Les combats contre les ennemis alternent avec des phases de plateforme. Les bancs permettent de se reposer et servent de points de retour après une défaite. L'article souligne que l'exploration et l'apprentissage des chemins comptent autant que la difficulté des combats.",
+      "result": "## Le sujet\nHollow Knight est un jeu d'exploration en deux dimensions situé dans le royaume souterrain d'Hallownest.\n\n## Un point pour comprendre\nLe joueur découvre progressivement une carte dont les chemins sont reliés.\n\n## Ce qu'il faut retenir\nL'article souligne que l'exploration et l'apprentissage des chemins comptent autant que la difficulté des combats.",
+      "words": 51,
+      "format_pass": true,
+      "content_checks": {
+        "verbatim_facts": true,
+        "retains_subject": true,
+        "connected_sections": true
+      },
+      "quality_pass": true,
+      "seconds": 10.0
+    },
+    {
+      "case": "attributed-news",
+      "action": "study.explain",
+      "source": "Dans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur. Le ministère affirme que ce classement facilite la présentation des résultats électoraux. Le parti juge cette étiquette trompeuse et saisit le Conseil d'État. Dans l'extrait, le juge n'a pas encore rendu sa décision. La journaliste distingue une catégorie administrative utilisée pour les élections d'une définition scientifique de l'idéologie du parti. Elle rapporte les arguments des deux parties sans les présenter comme des faits établis ni prédire la décision du juge.",
+      "result": "## Le sujet\nDans cet exemple fictif, un parti conteste la catégorie électorale que lui a attribuée le ministère de l'Intérieur.\n\n## Un point pour comprendre\nLe ministère affirme que ce classement facilite la présentation des résultats électoraux.\n\n## Ce qu'il faut retenir\nDans l'extrait, le juge n'a pas encore rendu sa décision.",
+      "words": 50,
+      "format_pass": true,
+      "content_checks": {
+        "verbatim_facts": true,
+        "preserves_pending_decision": true,
+        "connected_sections": true
+      },
+      "quality_pass": true,
+      "seconds": 10.8
+    },
+    {
+      "case": "science",
+      "action": "study.explain",
+      "source": "La photosynthèse se déroule dans les chloroplastes des cellules végétales. La chlorophylle capte l'énergie lumineuse. Cette énergie permet à la plante de transformer l'eau et le dioxyde de carbone en glucose. Les racines absorbent l'eau du sol et les feuilles captent le dioxyde de carbone de l'air. Le glucose sert de source d'énergie et de matière pour la croissance. De l'oxygène est libéré au cours de ce processus. La lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+      "result": "## Le sujet\nLa photosynthèse se déroule dans les chloroplastes des cellules végétales.\n\n## Un point pour comprendre\nLa chlorophylle capte l'énergie lumineuse.\n\n## Ce qu'il faut retenir\nLa lumière fournit donc l'énergie nécessaire à la fabrication de matière organique.",
+      "words": 37,
+      "format_pass": true,
+      "content_checks": {
+        "verbatim_facts": true,
+        "retains_process": true,
+        "connected_sections": true
+      },
+      "quality_pass": true,
+      "seconds": 10.3
+    }
+  ]
+}

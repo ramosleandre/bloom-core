@@ -1,0 +1,11 @@
+{
+  "resident_models_after_ui_checks": {
+    "models": []
+  },
+  "owned_check_scopes": {
+    "bloom-ui-refinement-final.scope": "inactive",
+    "bloom-ui-refinement-native.scope": "inactive",
+    "bloom-ui-review.scope": "inactive"
+  },
+  "note": "Existing user model service was not stopped; no real inference or native compilation was run for this increment."
+}

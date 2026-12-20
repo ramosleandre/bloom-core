@@ -1,7 +1,8 @@
 """Composition root: the only module that wires the blocks together.
 
 The terminal demo wires mocks of B, C and D and the rule-based decision. The interactive
-shell injects D's live interface into the same demo. Blocks are wired here, and nowhere else.
+shell supports that demo and an explicit live composition with local assistants. Blocks
+are wired here, and nowhere else.
 """
 
 from __future__ import annotations
@@ -22,7 +23,16 @@ from aiohttp import web
 
 from bloom.context.mock import MockContext
 from bloom.core.audit import JsonlAudit
-from bloom.core.contracts import Interface, RunState, Trigger
+from bloom.core.contracts import (
+    ActionPlan,
+    ApprovalRequest,
+    ApprovalResponse,
+    Interface,
+    MenuChoice,
+    Observation,
+    RunState,
+    Trigger,
+)
 from bloom.core.pipeline import handle_trigger
 from bloom.decision.adapters import BACKENDS
 from bloom.decision.ranker import DecisionRanker
@@ -51,13 +61,105 @@ async def demo(interface: Interface | None = None) -> RunState:
     )
 
 
+async def live(bridge: ShellBridge, interface: Interface) -> RunState:
+    from bloom.context.local import LocalContext
+    from bloom.decision.adapters.ollama import OllamaGenerator
+    from bloom.decision.contextual import ContextualRanker
+    from bloom.surface.capture import capture, read_document
+    from bloom.surface.local import CATALOG, LocalSurface
+
+    request = bridge.request
+    trigger = Trigger(kind="hotkey", at=datetime.now(UTC))
+
+    async def observe_current() -> Observation:
+        source = "Explicit text"
+        if request.file_path:
+            text = await read_document(Path(request.file_path))
+            obs = Observation(
+                trigger_id=trigger.id,
+                app_bundle_id="local.document",
+                window_title=Path(request.file_path).name,
+                selected_text=text,
+                captured_at=datetime.now(UTC),
+            )
+            source = "Local file (first 20 PDF pages, up to 48,000 characters)"
+        elif request.text and request.text.strip():
+            obs = Observation(
+                trigger_id=trigger.id,
+                app_bundle_id="user.input",
+                selected_text=request.text.strip(),
+                captured_at=datetime.now(UTC),
+            )
+        else:
+            obs, source = await capture(trigger.id)
+            if not obs.selected_text:
+                text = await bridge.ask(
+                    "No readable context was captured. Enter the text here, or cancel this action "
+                    "and use the shortcut from Firefox/Chromium to capture again.",
+                    [],
+                )
+                obs = obs.model_copy(update={"selected_text": text, "app_bundle_id": "user.input"})
+                source = "Explicit text (automatic capture unavailable)"
+        bridge.state = bridge.state.model_copy(
+            update={
+                "observation": obs,
+                "context_source": source,
+                "context_warning": (
+                    "Model input is limited to the first 4,000 UTF-8 bytes. "
+                    "Saving a note preserves the captured text."
+                )
+                if len((obs.selected_text or "").encode()) > 4000
+                else None,
+            }
+        )
+        await bridge.broadcast()
+        return obs
+
+    class CapturingSurface(LocalSurface):
+        async def observe(self, trigger: Trigger) -> Observation:
+            self.observation = await observe_current()
+            return self.observation
+
+    selected = request.action_id
+    if selected is not None and selected not in {a.id for a in CATALOG}:
+        raise ValueError("Unknown live action.")
+
+    class SelectionInterface:
+        async def show_pie(self, plan: ActionPlan) -> MenuChoice:
+            if selected:
+                bridge.state = bridge.state.model_copy(update={"phase": "preparing", "action_id": selected})
+                await bridge.broadcast()
+                return MenuChoice(action_id=selected, shown_at=datetime.now(UTC))
+            return await interface.show_pie(plan)
+
+        async def ask_approval(self, req: ApprovalRequest) -> ApprovalResponse:
+            return await interface.ask_approval(req)
+
+    return await handle_trigger(
+        trigger,
+        surface=CapturingSurface(
+            Observation(trigger_id=trigger.id, app_bundle_id="pending", captured_at=datetime.now(UTC)),
+            OllamaGenerator(),
+            bridge.ask,
+            Path(os.environ.get("BLOOM_OUTPUT_DIR", ".bloom/outputs")),
+        ),
+        context=LocalContext(),
+        ranker=ContextualRanker(),
+        interface=SelectionInterface(),
+        audit=JsonlAudit(audit_path()),
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bloom: terminal demo or interactive shell")
     parser.add_argument("--ui", action="store_true", help="Open the optional browser development preview")
+    parser.add_argument("--live", action="store_true", help="Use real local assistants instead of mocks")
     parser.add_argument("--desktop", action="store_true", help="Open the interactive Tauri desktop shell")
     parser.add_argument("--no-open", action="store_true", help="Serve the UI without opening a browser")
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
+    if args.live:
+        os.environ["BLOOM_MODE"] = "live"
     if args.ui or args.desktop:
         serve_ui(port=args.port, desktop=args.desktop, open_browser=not args.no_open)
         return
@@ -102,7 +204,12 @@ def serve_ui(*, port: int, desktop: bool, open_browser: bool) -> None:
                 "Tauri needs GTK 3 and WebKitGTK 4.1 development libraries. "
                 "See shell/README.md for installation. make ui-preview is available for browser-only testing."
             )
-    bridge = ShellBridge(demo, audit_path(), port=port)
+    real = os.environ.get("BLOOM_MODE", "demo") == "live"
+
+    async def run(interface: Interface) -> RunState:
+        return await live(bridge, interface) if real else await demo(interface)
+
+    bridge = ShellBridge(run, audit_path(), port=port, live=real)
     try:
         asyncio.run(_serve_ui(bridge, shell, desktop=desktop, open_browser=open_browser))
     except KeyboardInterrupt:
@@ -128,7 +235,8 @@ async def _serve_ui(bridge: ShellBridge, shell: Path, *, desktop: bool, open_bro
             npm = shutil.which("npm")
             if npm is None:
                 raise RuntimeError("npm is required for the Tauri development shell.")
-            print("Bloom: Tauri desktop frontend (connected to the Python demo)")
+            mode = "local assistants" if bridge.state.mode == "live" else "Python demo"
+            print(f"Bloom: Tauri desktop frontend (connected to the {mode})")
             print("  UI edits reload inside the app. Close the app or press Ctrl+C here to stop.")
             process = await asyncio.create_subprocess_exec(
                 npm,
@@ -136,7 +244,11 @@ async def _serve_ui(bridge: ShellBridge, shell: Path, *, desktop: bool, open_bro
                 "tauri",
                 "dev",
                 cwd=shell,
-                env={**os.environ, "BLOOM_UI_URL": f"http://127.0.0.1:1420/#token={bridge.token}"},
+                env={
+                    **os.environ,
+                    "CARGO_BUILD_JOBS": os.environ.get("CARGO_BUILD_JOBS", "1"),
+                    "BLOOM_UI_URL": f"http://127.0.0.1:1420/#token={bridge.token}",
+                },
                 start_new_session=sys.platform != "win32",
             )
             exited = asyncio.create_task(process.wait())
@@ -145,7 +257,12 @@ async def _serve_ui(bridge: ShellBridge, shell: Path, *, desktop: bool, open_bro
                 raise RuntimeError(f"Tauri exited with status {exited.result()}. See the build output above.")
         else:
             url = f"http://127.0.0.1:{bridge.port}/#token={bridge.token}"
-            print("Bloom: browser development preview (real choices, simulated context and actions)")
+            mode = (
+                "local assistants"
+                if bridge.state.mode == "live"
+                else "real choices, simulated context and actions"
+            )
+            print(f"Bloom: browser development preview ({mode})")
             print(f"  Open: {url}")
             print("  Press Ctrl+C here to stop Bloom.")
             if open_browser:

@@ -35,9 +35,13 @@ jobs:
       - run: make ui-setup
       - run: make ui-check
       - run: npm --prefix shell run test:gnome
+      - run: npm --prefix shell run test:capture
       - run: make ui-build
       - run: npm --prefix shell exec -- playwright install --with-deps chromium
+      - run: uv run python shell/scripts/browser_setup.py
       - run: npm --prefix shell test
+      - name: Verify live notes and execution window recovery
+        run: BLOOM_MODE=live npm --prefix shell test -- --grep "live mode writes|execution windows reopen"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

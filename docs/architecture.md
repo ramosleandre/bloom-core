@@ -2,6 +2,21 @@
 
 > Deliverable O2 "architecture diagram + data diagram": first version due end of November, then updated at every structural change. A diagram that no longer matches the code is a bug, to be fixed in the PR that broke it.
 
+## Live assistants (2026-12-18)
+
+An explicit live composition in app.py wires LocalSurface, LocalContext, ContextualRanker
+and OllamaGenerator through the existing core ports, without modifying contracts.py.
+D's bridge adds bounded input, correlated clarification, processing and cancellation states.
+The existing mock composition is preserved. LocalSurface prepares generation before approval;
+only execute writes approved artifacts. Failed ActionResults, expired/mismatched approvals,
+and unsafe edits are handled in the core.
+
+Capture reads a focused browser through a native messaging connector and a private same-user
+Unix socket, then falls back to bounded GJS/AT-SPI traversal. It never synthesizes copy keys
+or uses remote desktop input. Browser replies are correlated to the capture request. The
+local model is restricted to a loopback endpoint with no redirects or proxy. Context remains
+LOCAL_ONLY. See [ADR 0012](adr/0012-local-assistants.md) and [live operation](local-assistants.md).
+
 ## 1. Overview
 
 **Prototype status (2026-10-23):** D now has an interactive React/TypeScript shell and an
@@ -12,7 +27,8 @@ global shortcut on X11/macOS. Native Wayland uses compositor-controlled placemen
 focused-app shortcut; see [ADR 0008](adr/0008-cursor-overlay.md). `make ui-preview` is an optional
 browser preview. The native Linux app has been compiled and exercised through WebKit automation.
 The diagram below
-remains the macOS product target; context capture and actions still use mocks.
+remains the macOS product target. The default demo uses mocks; the explicit Linux live
+composition above provides real browser context and local actions.
 
 Linux cursor capture reads the X11 desktop root independently of the main window, and native
 shortcut handling preserves that original anchor. Bridge webviews hold a Web Lock so the
@@ -143,9 +159,65 @@ generated from Pydantic JSON Schema. Transport and launch details: [`../shell/RE
 The browser's session token is passed in the launch URL fragment and first WebSocket frame.
 The server validates Host and Origin and binds only to `127.0.0.1`. In the desktop prototype,
 the launcher passes the same authenticated URL to the Tauri process. D rejects stale replies,
-unoffered actions and edits; the pending approval expires on the server, and losing all shell
-connections cancels/rejects pending input. This adds protection at D's boundary; the core's
-existing edit-validation debt remains for any future interfaces that expose editing.
+unoffered actions and invalid edits; the pending approval expires on the server, and losing all shell
+connections cancels/rejects pending input. The core also restricts edits to bounded action
+text, rejects calendar edits and preserves action identity/destination; live previews
+can be edited within those rules.
+
+### Live execution windows and reading outputs (ADR 0013)
+
+D adds a stable execution identifier to its bridge state, with the selected action and up
+to 100 persisted context snapshots. It maps that identifier to the existing completed core
+run ID; contracts.py remains unchanged. A native window handles questions, approval and
+results after capture. Activity recreates closed windows from saved context
+and audit results. Three execution views may remain open; the oldest saved view is released
+when necessary, protecting the active question. Escape closes the execution window, while
+Cancel explicitly stops the pipeline. Closing the main application still shuts down Bloom.
+
+[ADR 0014](adr/0014-discreet-processing-overlay.md) makes capture/preparation discreet: the
+existing pie webview becomes a small, non-focusing, click-through cursor follower. One awaited
+cursor query runs at most every 66 ms while processing; a 180 ms display delay avoids flashes.
+Native geometry changes are serialized. The main webview orders state transitions, hides
+question windows after answers and reveals questions, approval and completed/failed results
+once per request/run. A shortcut during processing opens compact cancellation controls.
+Connection loss hides progress and surfaces a reconnect notice. Failure retry uses the saved
+observation or original start request; old snapshot records remain readable.
+
+Surface reading preparation uses actual source excerpts for summaries and revision sheets;
+the model selects sentence indices, and bounded source/context rules preserve the subject
+and explicit uncertainty. Source-derived cloze questions have four substantive options and
+an exact evidence-based correct answer. At most one repair attempt is made; a partial quiz
+is disclosed. Explanations are guided source readings with subject, supporting point and takeaway, rather
+than unverified paraphrases. Selection quality and omitted details still require evaluation.
+React renders an inert Markdown subset. Output is never interpreted as raw HTML or scripts.
+
+The main interface puts searchable, date-grouped Activity first, with direct saved-execution
+opening and a separate diagnostics control. Manual context and the complete action catalog
+remain in a compact disclosure above the history. Standalone execution views use one action
+title and source disclosure; short questions use a single-line answer, longer context stays
+multiline, and editable approvals show one review area. Browser/native-failure result recovery
+remains available below history. New presentation rules live in workspace.css, scoped to the
+main/execution shells; styles.css, PieMenu.tsx and the floating pie's rendering stay unchanged.
+The capture, IPC, shortcut and execution controller paths are unchanged by this refinement.
+
+Task wording is centralized in surface/prompts.py; reading.py and local.py retain their
+existing output schemas, validation and rendering. The Ollama adapter supplies common
+source-fidelity instructions and keeps task instructions separate from labelled source data.
+No provider options or core ports change. See [model instructions](model-instructions.md)
+for the task expectations and the limits observed in actual-model checks.
+
+[ADR 0015](adr/0015-active-document-and-result-priority.md) scopes AT-SPI extraction to one
+showing/visible document inside the active browser frame, rather than all cached tab trees.
+Document/frame identity is checked before and after reading; stale or ambiguous capture
+uses the existing explicit-context clarification. Result presentation temporarily requests
+above-window priority in addition to show/unminimize/focus. Focus releases that priority,
+and requesting another execution clears it from older result windows. New/restored windows
+share the same presentation path; the core ports remain unchanged.
+
+On Linux, the project model launcher isolates inference in a user systemd memory scope with
+one model/request, a 2 GiB ceiling and 128 MiB swap ceiling; requests unload weights afterward.
+Desktop builds default to one Cargo job. Native validation and inference run sequentially.
+See ADR 0013 and PROGRESS.md for the original OOM incident and actual validation evidence.
 
 ## 5. Safety rules (`policy.py`)
 

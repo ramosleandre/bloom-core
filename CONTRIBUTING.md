@@ -2,9 +2,13 @@
 
 Everything in this repository is written in English: code, comments, docs, commits, PRs and reviews.
 
+Start with [Getting started](docs/getting-started.md) to configure your own checkout. Run
+commands from the repository root. [PROGRESS.md](PROGRESS.md) records the current verified
+scope and limitations; historical test results do not configure another machine.
+
 ## Branches
 
-- `main` is protected: changes land only through a PR, with green CI and a review.
+- Changes to `main` require a PR, green CI and a review; configure branch protection to enforce this workflow.
 - One branch per topic, named `<scope>/<topic>`: `decision/laya-adapter`, `surface/observe-mac`.
 
 ## Commits
@@ -24,7 +28,8 @@ First line: `type(scope): summary`, in English, imperative mood, 72 characters a
 
 - Small: one scope, one topic, ideally under 300 lines excluding tests.
 - The PR template takes a minute to fill in.
-- `make check` locally before pushing; CI runs exactly the same thing.
+- `make check` locally before pushing; interface changes also require `make ui-check`,
+  `make ui-build` and relevant browser/native checks. See the setup guide for prerequisites.
 - If `src/bloom/core/contracts.py` changes: `contract` label, review by the owners of the affected blocks.
 
 ## Review
@@ -36,4 +41,8 @@ First line: `type(scope): summary`, in English, imperative mood, 72 characters a
 
 ## CI
 
-`.github/workflows/ci.yml` runs `make check` then `make bench` on every PR and every push to `main`. When it blocks a broken PR: one line in `docs/evidence/regressions.md`.
+`.github/workflows/ci.yml` runs Python checks and the offline decision bench, frontend
+format/types/build/browser tests, live note/window recovery without inference, and Linux
+Tauri/GNOME contract checks on every PR and push to main. CI does not download model
+weights or validate a real desktop session/Mac. When it blocks a broken PR, record it in
+`docs/evidence/regressions.md`.

@@ -1,0 +1,26 @@
+{
+  "command": [
+    "node",
+    "shell/node_modules/@playwright/test/cli.js",
+    "test",
+    "--config=shell/playwright.config.ts"
+  ],
+  "exit_code": 1,
+  "scope": {
+    "ControlGroup": "/user.slice/user-1000.slice/user@1000.service/app.slice/bloom-ui-refinement-browser.scope",
+    "MemoryCurrent": "415977472",
+    "MemoryPeak": "977305600",
+    "MemorySwapCurrent": "2265088",
+    "MemoryMax": "1153433600",
+    "MemorySwapMax": "134217728"
+  },
+  "memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0"
+  },
+  "measurement": "This check only; a new memory scope, no real model inference."
+}

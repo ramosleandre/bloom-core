@@ -1,0 +1,9 @@
+{
+  "scope": "Final actual-model UI check with admission guard; model group only.",
+  "peak_bytes": 1465925632,
+  "limit_bytes": 2147483648,
+  "swap_bytes_at_end": 0,
+  "events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+  "resident_models_at_end": 0,
+  "direct_content_review_peak_bytes": 1678716928
+}

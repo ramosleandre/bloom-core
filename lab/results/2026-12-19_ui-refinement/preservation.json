@@ -1,0 +1,19 @@
+{
+  "styles.css": {
+    "before_sha256": "27ce5b0fa35298e30cc5e830ba1532a758c54df6148ec31a3cd841389dd8a2a5",
+    "after_sha256": "27ce5b0fa35298e30cc5e830ba1532a758c54df6148ec31a3cd841389dd8a2a5",
+    "identical": true
+  },
+  "PieMenu.tsx": {
+    "before_sha256": "5d0c4ef07fd1645c3e02966d0ce49b6ce6f5c87564d4be5e55dccdd4b3300aa1",
+    "after_sha256": "5d0c4ef07fd1645c3e02966d0ce49b6ce6f5c87564d4be5e55dccdd4b3300aa1",
+    "identical": true
+  },
+  "App capture/IPC/shortcut/pie/execution controller": {
+    "before_sha256": "136736bdd30054311cda4b3bddaa9df50f509c64cf108953c372bd30996c2a73",
+    "after_sha256": "136736bdd30054311cda4b3bddaa9df50f509c64cf108953c372bd30996c2a73",
+    "identical": true,
+    "range": "type Preferences through the main page update function, excluding imports and the redesigned main render"
+  },
+  "core_contracts_have_no_git_diff": true
+}

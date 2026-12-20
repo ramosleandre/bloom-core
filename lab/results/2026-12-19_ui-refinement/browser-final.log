@@ -1,0 +1,32 @@
+npm warn Unknown global config "python". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> bloom-shell@0.0.1 test
+> playwright test
+
+
+Running 21 tests using 1 worker
+
+  ✓   1 tests/capture.spec.ts:8:1 › Chromium capture reads the active document and selection across older tabs (1.7s)
+  ✓   2 tests/design.spec.ts:155:1 › activity is visible immediately and source search, diagnostics and direct reopening work (1.8s)
+  ✓   3 tests/design.spec.ts:202:1 › a result remains editable, copyable and saveable at the minimum execution size (655ms)
+  ✓   4 tests/design.spec.ts:227:1 › short and long clarification answers retain identity and prevent duplicate submission (602ms)
+  ✓   5 tests/design.spec.ts:267:1 › approval uses one editor, preserves edited text and automatically rejects an expired request (1.0s)
+  ✓   6 tests/design.spec.ts:328:1 › quiz choices retain complete answers, correction and disabled answered state (469ms)
+  ✓   7 tests/flow.spec.ts:150:1 › processing uses cursor status until result, with shortcut controls and cancelled late response (3.8s)
+  ✓   8 tests/flow.spec.ts:226:1 › errors open once and retry retains an original file request (2.0s)
+  ✓   9 tests/flow.spec.ts:270:1 › connection loss stops the cursor indicator and surfaces the interrupted execution (1.9s)
+  ✓  10 tests/flow.spec.ts:304:1 › a model error stops progress and retry uses the frozen context (2.3s)
+  ✓  11 tests/ui.spec.ts:74:1 › suggestions from Python can be selected and the outcome is audited (1.8s)
+  ✓  12 tests/ui.spec.ts:106:3 › a human can approve the actual prepared action (1.7s)
+  ✓  13 tests/ui.spec.ts:106:3 › a human can reject the actual prepared action (1.7s)
+  ✓  14 tests/ui.spec.ts:133:1 › keyboard navigation, quick launch and Escape work without automatic approval (1.6s)
+  ✓  15 tests/ui.spec.ts:152:1 › preferences persist and pie previews never execute an action (1.9s)
+  ✓  16 tests/ui.spec.ts:174:1 › a separate pie surface shares the live run with the main window (2.3s)
+  ✓  17 tests/ui.spec.ts:218:1 › the interface remains usable at a narrow viewport (1.2s)
+  ✓  18 tests/ui.spec.ts:229:1 › a background native trigger preserves its anchor and keeps the bridge awake (1.6s)
+  -  19 tests/ui.spec.ts:318:1 › live mode writes an approved note and displays its persistent result
+  -  20 tests/ui.spec.ts:350:1 › actual local model supports reply clarification and an interactive study quiz
+  -  21 tests/ui.spec.ts:401:1 › execution windows reopen saved context and results and recover a pending question
+
+  3 skipped
+  18 passed (36.5s)

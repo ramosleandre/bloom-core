@@ -1784,3 +1784,227 @@ button.pie-center:hover {
     padding: 18px;
   }
 }
+
+.live-workspace {
+  padding: 26px;
+  border: 1px solid var(--border, #343a34);
+  border-radius: 18px;
+  margin-bottom: 28px;
+  background: #151b16;
+}
+.live-workspace label,
+.execution-view label,
+.preview-box label {
+  display: block;
+  margin: 12px 0;
+}
+.live-workspace textarea,
+.execution-view textarea,
+.preview-box textarea,
+.live-workspace input:not([type='radio']) {
+  display: block;
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #445044;
+  border-radius: 8px;
+  background: #0e1410;
+  color: #e5eee4;
+  font: inherit;
+}
+.live-workspace textarea,
+.preview-box textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+.live-workspace pre,
+.execution-view .context-preview pre,
+.preview-box pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 420px;
+  overflow: auto;
+  font: inherit;
+}
+.live-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0;
+}
+.context-input,
+.context-preview {
+  margin: 16px 0;
+}
+.context-input summary,
+.context-preview summary {
+  cursor: pointer;
+}
+.question-panel,
+.result-panel {
+  padding: 20px;
+  margin-top: 20px;
+  border: 1px solid #50654e;
+  border-radius: 12px;
+}
+.quiz-option {
+  display: flex !important;
+  gap: 12px;
+  align-items: baseline;
+}
+.result-panel fieldset {
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid #445044;
+  border-radius: 8px;
+}
+.result-panel code {
+  overflow-wrap: anywhere;
+}
+
+.execution-shell {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 26px;
+}
+.execution-view {
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.execution-heading h1 {
+  font-size: 25px;
+  margin: 10px 0;
+}
+.execution-heading p,
+.result-meta {
+  color: var(--muted);
+  font-size: 13px;
+}
+.execution-view .approval-content {
+  margin-top: 20px;
+}
+.execution-view .approval-actions {
+  flex-wrap: wrap;
+}
+.execution-view textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 110px;
+}
+.execution-view .result-panel {
+  border: 0;
+  padding: 0;
+}
+.execution-progress {
+  margin: 24px 0;
+  line-height: 1.6;
+}
+.formatted-text {
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.formatted-text p {
+  white-space: pre-wrap;
+  margin: 12px 0;
+}
+.formatted-text h3 {
+  font-size: 17px;
+  margin: 20px 0 8px;
+}
+.formatted-text ul,
+.formatted-text ol {
+  padding-left: 24px;
+}
+.formatted-text li {
+  margin: 6px 0;
+}
+.quiz-option span {
+  line-height: 1.5;
+}
+.quiz-correction {
+  margin-top: 14px;
+}
+.quiz-correction blockquote {
+  border-left: 2px solid var(--accent);
+  padding-left: 12px;
+  color: var(--muted);
+}
+.followup-actions {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.followup-actions summary {
+  cursor: pointer;
+}
+@media (max-width: 520px) {
+  .execution-shell {
+    padding: 12px;
+  }
+  .execution-view {
+    padding: 14px;
+  }
+}
+
+.cursor-progress,
+.processing-status {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cursor-progress {
+  width: calc(100% - 8px);
+  height: 56px;
+  margin: 4px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(22, 25, 22, 0.96);
+  pointer-events: none;
+}
+.cursor-progress strong {
+  font-size: 12px;
+}
+.cursor-progress small,
+.processing-status small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 3px;
+}
+.processing-spinner {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  border: 2px solid rgba(var(--accent-rgb), 0.2);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: processing-turn 1s linear infinite;
+}
+.execution-controls {
+  max-width: 430px;
+  margin: 0 auto;
+}
+.execution-controls h1 {
+  font-size: 22px;
+  margin-top: 0;
+}
+.execution-controls p {
+  color: var(--muted);
+  line-height: 1.6;
+}
+@keyframes processing-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.reduce-motion .processing-spinner {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .processing-spinner {
+    animation: none;
+  }
+}

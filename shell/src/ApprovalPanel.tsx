@@ -11,11 +11,15 @@ export function ApprovalPanel({
   request,
   onRespond,
   disabled = false,
+  live = false,
 }: {
   request: ApprovalRequest;
-  onRespond: (verdict: 'approve' | 'reject') => void;
+  onRespond: (verdict: 'approve' | 'reject', editedText?: string) => void;
+  live?: boolean;
   disabled?: boolean;
 }) {
+  const [edited, setEdited] = useState(request.preview);
+  const editable = live && request.action_id !== 'calendar.add_event';
   const [remaining, setRemaining] = useState(() =>
     Math.max(0, Date.parse(request.expires_at) - Date.now()),
   );
@@ -34,15 +38,30 @@ export function ApprovalPanel({
       <div className="approval-notice">
         <Icon name="shield" size={24} />
         <div>
-          <strong>You have the final say.</strong>
-          <p>Review the prepared action before continuing.</p>
+          <strong>{live ? 'Save to this device' : 'Review the prepared action'}</strong>
+          <p>
+            {live
+              ? 'Review the content before approving the save.'
+              : 'Approve or reject this demo action.'}
+          </p>
         </div>
         <span className="risk-tag">{riskLabel(request.effective)}</span>
       </div>
       <div className="preview-box">
-        <span className="eyebrow">PREPARED ACTION</span>
-        <p>{request.preview}</p>
-        <span className="simulation-label">Demo action · execution is simulated</span>
+        {editable ? (
+          <label>
+            Edit the prepared text
+            <textarea
+              aria-label="Edit prepared text"
+              value={edited}
+              onChange={(e) => setEdited(e.target.value)}
+              maxLength={200000}
+            />
+          </label>
+        ) : (
+          <pre>{request.preview}</pre>
+        )}
+        {!live && <span className="simulation-label">Demo action · execution is simulated</span>}
       </div>
       <div className="approval-reasons">
         <h3>Why Bloom is asking</h3>
@@ -68,8 +87,10 @@ export function ApprovalPanel({
         </button>
         <button
           className="button primary"
-          onClick={() => onRespond('approve')}
-          disabled={disabled || remaining === 0}
+          onClick={() =>
+            onRespond('approve', editable && edited !== request.preview ? edited : undefined)
+          }
+          disabled={disabled || remaining === 0 || (editable && !edited.trim())}
         >
           <Icon name="check" size={17} />
           Approve action

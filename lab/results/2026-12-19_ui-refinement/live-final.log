@@ -1,0 +1,12 @@
+npm warn Unknown global config "python". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> bloom-shell@0.0.1 test
+> playwright test --grep live mode writes|execution windows reopen
+
+
+Running 2 tests using 1 worker
+
+  ✓  1 tests/ui.spec.ts:318:1 › live mode writes an approved note and displays its persistent result (1.5s)
+  ✓  2 tests/ui.spec.ts:401:1 › execution windows reopen saved context and results and recover a pending question (2.6s)
+
+  2 passed (6.2s)

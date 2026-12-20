@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Bloom Context Capture",
+  "version": "0.1.0",
+  "description": "Read the active page only when Bloom requests context.",
+  "permissions": ["nativeMessaging", "scripting", "tabs"],
+  "host_permissions": ["http://*/*", "https://*/*"],
+  "action": {
+    "default_title": "Reconnect Bloom capture"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtvyFpSK4DxOdZCuo8rsgbLXEAWwKX+XfFpjTHUrhL3+lGW+sTPtx281sV+D/KhU+6PEbsGhN4BAbw6NFYq++v55WJPC6R4+0v3xdRbCVl1mxMPqn7PAoGmxOafMUwXrsr46hZJL337YhslvVUDxJusZiRmZWIFTgy8gfWkuB/GCSN1vPROaZv/XvRoaxUlpr2qzFLvqgybyrDBfu+W0dsgHmIatI8ehuBp0u5g1UYafp/7EHjqMkeBt5qb0pFdsTt3jYbu5J/Wxa78EszNFzoH/b/yes/VRPPJNunt9uc80U+DBeOZ1nUANxx2EgB+H5iTw40o73DH106RykQSsuowIDAQAB",
+  "background": {
+    "service_worker": "background.js"
+  }
+}
