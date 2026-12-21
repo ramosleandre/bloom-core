@@ -24,11 +24,11 @@ because the indicator the specification requires is not written yet.
 | `sense` (CLI) | `caps`, `capture [--card]`, `level`, `log`, `timeline` |
 | `sense-platform-linux` | The `linux.atspi` source: focused element and exact selection over the accessibility bus, tracking focus through events, never reading password fields. Builds, connects and takes part in captures; **not yet proven end to end** (open question S8) |
 | `ext/gnome-shell` | The `linux.gnome` source: application, window, title on request, pointer, clipboard kinds. Connects out; exports nothing |
-| `ext/browser`, `sense-nmh` | The `ext.browser` source for Firefox and Chromium-family browsers: on request, the focused tab's URL, title, exact selection and focused element; private windows, the `desktop-context` hint and secure fields honoured. `sense-nmh` is its native-messaging bridge to the socket; `make -C sense browser-install` registers it. Checked end to end in Firefox and Chrome (`spec/extensions.md`, `ext.browser`, Status) |
-| Tests | 57 unit and scenario tests without a desktop; an end-to-end test in an isolated headless GNOME Shell |
+| `ext/browser`, `sense-nmh` | The `ext.browser` source for Firefox and Chromium-family browsers: on request, the focused tab's URL, title, exact selection and focused element, and its page or mail text when a capture names the `document` deep read; private windows, the `desktop-context` hint and secure fields honoured. `sense-nmh` is its native-messaging bridge to the socket; `make -C sense browser-install` registers it. Checked end to end in headless Firefox and Chrome by `make -C sense browser-test` (`spec/extensions.md`, `ext.browser`, Status) |
+| Tests | 64 unit and scenario tests without a desktop; an end-to-end test in an isolated headless GNOME Shell; a real-browser test in headless Firefox and Chrome |
 
 Not written yet: scopes, tokens and peer-credential checks; the indicator; per-application
-approval; deep content reads; the acting service; every source other than `linux.gnome`,
+approval; deep content reads other than the browser's page text; the acting service; every source other than `linux.gnome`,
 `linux.atspi` and `ext.browser`; Windows transport. The optional state subtrees other than
 `browser` (editor, terminal, media, calendar) are not in the schema yet.
 
@@ -39,6 +39,7 @@ the install-time token of `04-privacy-security.md` is not implemented in the dae
 ```
 make -C sense check     # format, lints, tests, macOS and Windows type-check
 make -C sense e2e       # the real extension, daemon and CLI against a headless GNOME Shell
+make -C sense browser-test  # the browser extension in headless Firefox and Chrome
 ```
 
 Minimum Rust version: 1.86, the version the Tauri shell pins.

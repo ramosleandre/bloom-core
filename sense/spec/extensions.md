@@ -86,6 +86,7 @@ sends `source.read`, then reports, for the active tab of the browser window that
 focus, one `browser_tab` patch: URL, title, exact selection, focused element descriptor, private
 flag and provider hint. Not built yet: tab events and level 2, `page_meta`, the deep reads
 (Surrounding, Visible, Document, Structure), Windows registry keys, the install-time token.
+(The Document read was added since: see the next Status.)
 
 Decisions taken while building it:
 
@@ -135,6 +136,55 @@ installed in that session: engine tests only.
    then from another terminal run `sense capture --card` with the browser window still focused,
    for instance `sleep 3; sense capture --card` and click back into the browser. The card shows
    `document: <url>` and the selection in a `<selection source="ext.browser" …>` block.
+   With nothing selected, `sense capture --content document --card` also shows the page or mail
+   text in a `<document source="ext.browser" trust="third-party">` block.
+
+### Status (21 December 2026, evening): page text, real-browser tests, robustness
+
+Added after an independent review of the first slice:
+
+- **Page and mail text, on request.** A capture that names the deep read `document`
+  (`content: [{ "kind": "document" }]`; `sense capture --content document`) makes the engine ask
+  sources for `document.text`, and only then does the extension read the top document's main
+  text: a visible mail body (Gmail `.a3s`, a `[role="document"]` inside the main region), else
+  `article`/`main`/`[role="main"]`, else the visible `p`, `h1`-`h3`, `li`, `pre` outside
+  `nav`, `aside`, `header`, `footer` (the order of `proto_bloom`'s extension, which works on real
+  mail). Served as `document.text`: content class, sanitized, redacted and capped by the core,
+  excluded for private windows, the `none` and `metadata` hints and a focused secure field,
+  dropped from ambient reports, never kept past its capture, fenced in the card as
+  `<document trust="third-party">`. `want: ["document"]` alone still returns URL and title only:
+  the body is never pushed with every capture (`09-exposing-context-to-agents.md`, "small first").
+- **Sources read in parallel.** Each source of a capture runs on its own thread with the whole
+  deadline; answers are applied in a fixed order; a late answer is dropped and reported as a
+  timeout. The browser no longer gets only what the other sources left of the 50 ms.
+- **Stale tab.** Outside the on-request level, a capture clears the browser tab before asking,
+  and an ambient "not focused" report clears it, so a browser the user left leaves nothing behind.
+- **Sizes.** Texts are cut in the page just above 64 KiB; the selection and the focused element
+  come only from the frame the user is in (or the top document). The bridge skips a frame that is
+  too large or not JSON and keeps relaying.
+- **Bridge blocking.** `sense-nmh` no longer holds its connection lock while writing; writes to
+  the daemon time out after 1 s and the connection is remade. The daemon gives writes to a source
+  250 ms and drops a source that does not take them.
+- **Reconnect.** The toolbar button reconnects at once (Chrome may stop the worker between
+  retries).
+
+**Tested in real browsers:** `make -C sense browser-test` (`sense/tests/browser-test.py`) runs
+Firefox 162 and Chrome 159 headless, each in a throwaway HOME, runtime directory and profile with
+no display and no session bus, against a real `sensed` on a private socket, the bridge registered
+by `install.sh`, and the extension loaded through Marionette (Firefox) or DevTools
+`Extensions.loadUnpacked` over a pipe (Chrome). Checked in both: exact selection, partial
+selection across inline formatting and a link, textarea selection, password field secure and
+unread, hints `none` and `metadata`, article, mail-like and fallback page text, the 64 KiB cap,
+and a background tab never reported. All pass; the extension answers in 6 to 20 ms in Chrome and
+13 to 55 ms in Firefox (the slowest is the first read of a fresh page; the test uses a 1 s deadline
+to stay stable on slow machines). The test caught one bug while it was written: Firefox content
+scripts run in a sandbox, so `globalThis.top === globalThis` was never true and the page text was
+never read there.
+
+Still not verified in a real browser: a private window with the extension allowed there, a
+browser losing the focus to another application, the toolbar reconnect after Chrome stops the
+worker (the listener is registered in both browsers, since the extension runs), and attaching to
+the focused OS window with `linux.gnome` (engine tests only).
 
 ## `ext.shell`
 
