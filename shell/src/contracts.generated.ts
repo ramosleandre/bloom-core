@@ -8,7 +8,8 @@ export type BloomMessage =
   | ChoiceCommand
   | ApprovalCommand
   | AnswerCommand
-  | CancelCommand;
+  | CancelCommand
+  | MemoryCommand;
 export type Type = 'state';
 export type Phase = 'idle' | 'starting' | 'choice' | 'approval' | 'question' | 'preparing';
 export type Mode = 'demo' | 'live';
@@ -74,13 +75,26 @@ export type UndoToken = string | null;
 export type Error1 = string | null;
 export type History = RunState[];
 export type HistoryWarning = string | null;
+export type Enabled = boolean;
+export type Preferences = string;
+export type Excluded = string[];
+export type Id1 = number;
+export type At1 = string;
+export type App = string;
+export type Site = string;
+export type Title = string;
+export type Kind1 = string;
+export type ActionId6 = string;
+export type Excerpt = string;
+export type Entries = MemoryEntry[];
+export type Warning = string | null;
 export type Type2 = 'error';
 export type Message = string;
 export type Type3 = 'authenticate';
 export type Token = string;
 export type Type4 = 'choice';
 export type RequestId2 = string;
-export type ActionId6 = string | null;
+export type ActionId7 = string | null;
 export type ShownAt = string;
 export type Type5 = 'approval';
 export type Type6 = 'answer';
@@ -88,6 +102,11 @@ export type RequestId3 = string;
 export type Answer = string;
 export type Type7 = 'cancel';
 export type ExecutionId2 = string | null;
+export type Type8 = 'memory';
+export type Enabled1 = boolean | null;
+export type Preferences1 = string | null;
+export type Excluded1 = string[] | null;
+export type Forget = number | 'all' | null;
 
 export interface StateEvent {
   type: Type;
@@ -107,6 +126,7 @@ export interface BridgeState {
   approval: ApprovalRequest | null;
   history: History;
   history_warning: HistoryWarning;
+  memory: MemoryView | null;
 }
 export interface ExecutionRecord {
   execution_id: ExecutionId1;
@@ -205,6 +225,23 @@ export interface ActionResult {
 export interface TimingsMs {
   [k: string]: number;
 }
+export interface MemoryView {
+  enabled: Enabled;
+  preferences: Preferences;
+  excluded: Excluded;
+  entries: Entries;
+  warning: Warning;
+}
+export interface MemoryEntry {
+  id: Id1;
+  at: At1;
+  app: App;
+  site: Site;
+  title: Title;
+  kind: Kind1;
+  action_id: ActionId6;
+  excerpt: Excerpt;
+}
 export interface ErrorEvent {
   type: Type2;
   message: Message;
@@ -219,7 +256,7 @@ export interface ChoiceCommand {
   choice: MenuChoice;
 }
 export interface MenuChoice {
-  action_id: ActionId6;
+  action_id: ActionId7;
   shown_at: ShownAt;
 }
 export interface ApprovalCommand {
@@ -234,4 +271,14 @@ export interface AnswerCommand {
 export interface CancelCommand {
   type: Type7;
   execution_id: ExecutionId2;
+}
+/**
+ * The user changes or erases what Bloom remembers. Absent fields stay as they are.
+ */
+export interface MemoryCommand {
+  type: Type8;
+  enabled: Enabled1;
+  preferences: Preferences1;
+  excluded: Excluded1;
+  forget: Forget;
 }

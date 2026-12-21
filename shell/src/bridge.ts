@@ -7,6 +7,7 @@ import type {
   BridgeState,
   ChoiceCommand,
   ErrorEvent,
+  MemoryCommand,
   StartCommand,
   StateEvent,
 } from './contracts.generated';
@@ -28,6 +29,7 @@ export function useBridge() {
     plan: null,
     approval: null,
     history_warning: null,
+    memory: null,
   });
   const [connection, setConnection] = useState<Connection>('connecting');
   const [error, setError] = useState<string | null>(null);
@@ -112,7 +114,15 @@ export function useBridge() {
   }, []);
 
   const send = useCallback(
-    (message: StartCommand | ChoiceCommand | ApprovalCommand | AnswerCommand | CancelCommand) => {
+    (
+      message:
+        | StartCommand
+        | ChoiceCommand
+        | ApprovalCommand
+        | AnswerCommand
+        | CancelCommand
+        | MemoryCommand,
+    ) => {
       if (socket.current?.readyState !== WebSocket.OPEN) {
         setError('Bloom is disconnected. Start the Python core and reconnect.');
         return false;

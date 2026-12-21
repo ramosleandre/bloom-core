@@ -13,20 +13,26 @@ import contextlib
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import webbrowser
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from aiohttp import web
 
+from bloom.context.memory import Memory
 from bloom.context.mock import MockContext
 from bloom.core.audit import JsonlAudit
 from bloom.core.contracts import (
+    ActionDescriptor,
     ActionPlan,
     ApprovalRequest,
     ApprovalResponse,
+    ContextBundle,
     Interface,
     MenuChoice,
     Observation,
@@ -36,13 +42,52 @@ from bloom.core.contracts import (
 from bloom.core.pipeline import handle_trigger
 from bloom.decision.adapters import BACKENDS
 from bloom.decision.ranker import DecisionRanker
-from bloom.interface.bridge import ShellBridge
+from bloom.interface.bridge import MemoryCommand, MemoryEntry, MemoryView, ShellBridge
 from bloom.interface.mock import MockInterface
 from bloom.surface.mock import MockSurface
 
 
 def audit_path() -> Path:
     return Path(os.environ.get("BLOOM_AUDIT_PATH", ".bloom/audit.jsonl"))
+
+
+def memory_path() -> Path:
+    return audit_path().with_name("memory.sqlite3")
+
+
+_background: set[asyncio.Task[None]] = set()
+
+
+def in_background(work: Coroutine[Any, Any, None]) -> None:
+    task = asyncio.create_task(work)
+    _background.add(task)  # asyncio only keeps a weak reference
+    task.add_done_callback(_background.discard)
+
+
+def memory_panel(memory: Memory) -> Callable[[MemoryCommand | None], MemoryView]:
+    """What the shell may see and change in block B's memory."""
+
+    def apply(command: MemoryCommand | None) -> MemoryView:
+        try:
+            if command is not None:
+                if command.enabled is not None:
+                    memory.enabled = command.enabled
+                if command.preferences is not None:
+                    memory.preferences = command.preferences
+                if command.excluded is not None:
+                    memory.excluded = command.excluded
+                if command.forget is not None:
+                    memory.forget(None if command.forget == "all" else command.forget)
+            return MemoryView(
+                enabled=memory.enabled,
+                preferences=memory.preferences,
+                excluded=memory.excluded,
+                entries=[MemoryEntry(**entry._asdict()) for entry in memory.inspect()],
+            )
+        except (sqlite3.Error, OSError):
+            return MemoryView(warning=f"The memory cannot be read. Close Bloom, then delete {memory.path}.")
+
+    return apply
 
 
 def build_ranker() -> DecisionRanker:
@@ -62,14 +107,19 @@ async def demo(interface: Interface | None = None) -> RunState:
 
 
 async def live(bridge: ShellBridge, interface: Interface) -> RunState:
-    from bloom.context.local import LocalContext
+    from bloom.context.local import LocalContext, for_writing
     from bloom.decision.adapters.ollama import OllamaGenerator
+    from bloom.decision.adapters.systemone import DEFAULT_MODEL, SystemOneDecision
     from bloom.decision.contextual import ContextualRanker
     from bloom.surface.capture import capture, read_document
     from bloom.surface.local import CATALOG, LocalSurface
 
     request = bridge.request
     trigger = Trigger(kind="hotkey", at=datetime.now(UTC))
+    # Block B's small model for easy questions. An empty name turns it off; a missing one is ignored.
+    name = os.environ.get("BLOOM_SYSTEM1_MODEL", DEFAULT_MODEL)
+    model = SystemOneDecision(name) if name else None
+    context = LocalContext(Memory(memory_path()), model)
 
     async def observe_current() -> Observation:
         source = "Explicit text"
@@ -92,6 +142,8 @@ async def live(bridge: ShellBridge, interface: Interface) -> RunState:
             )
         else:
             obs, source = await capture(trigger.id)
+            if blocked := context.blocked(obs):
+                raise ValueError(f"Bloom does not read {blocked}. See Memory, Private places.")
             if not obs.selected_text:
                 text = await bridge.ask(
                     "No readable context was captured. Enter the text here, or cancel this action "
@@ -105,10 +157,10 @@ async def live(bridge: ShellBridge, interface: Interface) -> RunState:
                 "observation": obs,
                 "context_source": source,
                 "context_warning": (
-                    "Model input is limited to 4,000 UTF-8 bytes, up to 400 for the app, title and URL. "
+                    "Long text: the model reads its most useful sentences, within 4,000 UTF-8 bytes. "
                     "Saving a note preserves the captured text."
                 )
-                if len((obs.selected_text or "").encode()) > 3600
+                if len((obs.selected_text or "").encode()) > 3200
                 else None,
             }
         )
@@ -135,19 +187,38 @@ async def live(bridge: ShellBridge, interface: Interface) -> RunState:
         async def ask_approval(self, req: ApprovalRequest) -> ApprovalResponse:
             return await interface.ask_approval(req)
 
-    return await handle_trigger(
+    class ScreenRanker(ContextualRanker):
+        """The live menu rules look for words: they read the screen only, then the habits apply."""
+
+        async def rank(self, bundle: ContextBundle, actions: list[ActionDescriptor]) -> ActionPlan:
+            screen = [f for f in bundle.fragments if f.source.startswith("device.")]
+            plan = await super().rank(bundle.model_copy(update={"fragments": screen}), actions)
+            return context.personalize(plan, actions)
+
+    class PersonalGenerator(OllamaGenerator):
+        async def generate(self, bundle: ContextBundle, instruction: str) -> str:
+            return await super().generate(*for_writing(bundle, instruction))
+
+    if model:
+        in_background(model.warm())  # while the screen is being read
+    run = await handle_trigger(
         trigger,
         surface=CapturingSurface(
             Observation(trigger_id=trigger.id, app_bundle_id="pending", captured_at=datetime.now(UTC)),
-            OllamaGenerator(),
+            PersonalGenerator(),
             bridge.ask,
             Path(os.environ.get("BLOOM_OUTPUT_DIR", ".bloom/outputs")),
         ),
-        context=LocalContext(),
-        ranker=ContextualRanker(),
+        context=context,
+        ranker=ScreenRanker(),
         interface=SelectionInterface(),
         audit=JsonlAudit(audit_path()),
     )
+    with contextlib.suppress(sqlite3.Error, OSError):  # the action is done: its result comes first
+        context.remember(run)
+    if model:
+        in_background(model.warm())  # the text generator may have pushed it out of memory
+    return run
 
 
 def main() -> None:
@@ -209,7 +280,8 @@ def serve_ui(*, port: int, desktop: bool, open_browser: bool) -> None:
     async def run(interface: Interface) -> RunState:
         return await live(bridge, interface) if real else await demo(interface)
 
-    bridge = ShellBridge(run, audit_path(), port=port, live=real)
+    memory = memory_panel(Memory(memory_path())) if real else None
+    bridge = ShellBridge(run, audit_path(), port=port, live=real, memory=memory)
     try:
         asyncio.run(_serve_ui(bridge, shell, desktop=desktop, open_browser=open_browser))
     except KeyboardInterrupt:

@@ -11,6 +11,7 @@ from bloom.interface.bridge import (
     CancelCommand,
     ChoiceCommand,
     ErrorEvent,
+    MemoryCommand,
     StartCommand,
     StateEvent,
 )
@@ -24,6 +25,7 @@ schema = TypeAdapter(
     | ApprovalCommand
     | AnswerCommand
     | CancelCommand
+    | MemoryCommand
 ).json_schema(mode="serialization")
 # The wire format uses model_dump_json(exclude_unset=False): defaults are always present.
 for definition in schema.get("$defs", {}).values():

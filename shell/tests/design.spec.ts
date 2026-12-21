@@ -99,6 +99,7 @@ function state(): BridgeState {
     approval: null,
     history: [run],
     history_warning: null,
+    memory: null,
   };
 }
 async function connect(context: BrowserContext, initial: BridgeState) {
