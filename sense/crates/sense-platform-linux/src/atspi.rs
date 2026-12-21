@@ -43,7 +43,8 @@ type Ref = (String, OwnedObjectPath);
 
 pub struct Atspi {
     bus: Connection,
-    /// The accessible that last gained focus, from `object:state-changed:focused` events.
+    /// The accessible that last gained focus, from `object:state-changed:focused` events, leaving
+    /// out windows, frames and applications.
     last_focused: Arc<Mutex<Option<Ref>>>,
 }
 
@@ -130,10 +131,10 @@ impl Atspi {
                 .is_some_and(|text| is_masked(&text))
     }
 
-    /// The focused accessible. The last focus event often names a window or another container
-    /// (GTK 4 applications, Firefox), so the search always continues inside it down to the
-    /// deepest focused descendant. Without a usable focus event: active windows first, then the
-    /// others. Breadth-first, bounded.
+    /// The focused accessible: the element named by the last focus event, used as is when it
+    /// still has focus. Searching a tree costs about a millisecond per node, so the search is only
+    /// the fallback: down to the deepest focused descendant of each window, active windows first.
+    /// Breadth-first, bounded.
     fn focused(&self, deadline: Instant) -> Option<Ref> {
         let mut budget = NODE_BUDGET;
         let search = |start: &Ref, budget: &mut usize| {
@@ -156,8 +157,7 @@ impl Atspi {
             }
             found
         };
-        // The usual case: the element named by the last focus event, if it or its window still
-        // holds the focus.
+        // The usual case: the element named by the last focus event, if it still has focus.
         let remembered = self.last_focused.lock().unwrap().clone();
         if debug_enabled() {
             match &remembered {
@@ -171,12 +171,7 @@ impl Atspi {
         }
         if let Some(el) = remembered {
             if self.has_state(&el, STATE_FOCUSED) {
-                return Some(search(&el, &mut budget).unwrap_or(el));
-            }
-            if self.has_state(&el, STATE_ACTIVE) {
-                if let Some(found) = search(&el, &mut budget) {
-                    return Some(found);
-                }
+                return Some(el);
             }
         }
         let root: Ref = (REGISTRY.to_string(), OwnedObjectPath::try_from(ROOT).ok()?);
@@ -245,6 +240,11 @@ impl Atspi {
 fn debug_enabled() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("SENSE_DEBUG").is_some())
+}
+
+/// Roles whose focus events say which window is active, not which element has focus.
+fn is_container_role(raw_role: &str) -> bool {
+    matches!(raw_role, "window" | "frame" | "application")
 }
 
 /// The Sense role for an AT-SPI role name. GTK 4 names its text widgets "text box".
@@ -342,7 +342,30 @@ fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
                 continue;
             }
             let header = msg.header();
-            if let (Some(sender), Some(path)) = (header.sender(), header.path()) {
+            let (Some(sender), Some(path)) = (header.sender(), header.path()) else {
+                continue;
+            };
+            // Windows, frames and applications also report focus, often after the element
+            // inside them. Keep the most recent element that is not one of them.
+            let role: String = bus
+                .call_method(
+                    Some(sender.as_str()),
+                    path.as_str(),
+                    Some(ACCESSIBLE),
+                    "GetRoleName",
+                    &(),
+                )
+                .ok()
+                .and_then(|reply| reply.body().deserialize().ok())
+                .unwrap_or_default();
+            let keep = !is_container_role(&role);
+            if debug_enabled() {
+                eprintln!(
+                    "sense atspi: focus event on {role:?}, {}",
+                    if keep { "kept" } else { "ignored" }
+                );
+            }
+            if keep {
                 *slot.lock().unwrap() = Some((sender.to_string(), path.to_owned().into()));
             }
         }
@@ -412,6 +435,16 @@ mod tests {
         assert_eq!(map_role("text box", true, true, false), Role::TextArea);
         assert_eq!(map_role("text box", true, false, true), Role::SecureTextField);
         assert_eq!(map_role("filler", false, false, false), Role::Unknown);
+    }
+
+    #[test]
+    fn windows_frames_and_applications_are_not_focus_targets() {
+        for role in ["window", "frame", "application"] {
+            assert!(is_container_role(role), "{role}");
+        }
+        for role in ["text box", "entry", "document web", "terminal", "password text"] {
+            assert!(!is_container_role(role), "{role}");
+        }
     }
 
     #[test]
