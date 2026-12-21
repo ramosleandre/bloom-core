@@ -102,14 +102,32 @@ impl Atspi {
         self.call(of, ACCESSIBLE, "GetState", &()).unwrap_or_default()
     }
 
-    /// The focused accessible: inside the active window if one says it is active, otherwise the
-    /// first focused accessible found. Breadth-first, bounded.
+    /// The focused accessible. The last focus event often names a window or another container
+    /// (GTK 4 applications, Firefox), so the search always continues inside it down to the
+    /// deepest focused descendant. Without a usable focus event: active windows first, then the
+    /// others. Breadth-first, bounded.
     fn focused(&self, deadline: Instant) -> Option<Ref> {
-        // The usual case: the element named by the last focus event, if it still has focus.
+        let mut budget = NODE_BUDGET;
+        let search = |start: &Ref, budget: &mut usize| {
+            deepest_focus(
+                start,
+                |n| self.children(n),
+                |n| self.has_state(n, STATE_FOCUSED),
+                budget,
+                deadline,
+            )
+        };
+        // The usual case: the element named by the last focus event, if it or its window still
+        // holds the focus.
         let remembered = self.last_focused.lock().unwrap().clone();
         if let Some(el) = remembered {
             if self.has_state(&el, STATE_FOCUSED) {
-                return Some(el);
+                return Some(search(&el, &mut budget).unwrap_or(el));
+            }
+            if self.has_state(&el, STATE_ACTIVE) {
+                if let Some(found) = search(&el, &mut budget) {
+                    return Some(found);
+                }
             }
         }
         let root: Ref = (REGISTRY.to_string(), OwnedObjectPath::try_from(ROOT).ok()?);
@@ -122,17 +140,13 @@ impl Atspi {
         }
         // Active windows first.
         let (active, rest): (Vec<Ref>, Vec<Ref>) = windows.into_iter().partition(|w| self.has_state(w, STATE_ACTIVE));
-        let mut queue: std::collections::VecDeque<Ref> = active.into_iter().chain(rest).collect();
-        let mut visited = 0;
-        while let Some(node) = queue.pop_front() {
-            if visited >= NODE_BUDGET || Instant::now() >= deadline {
+        for window in active.into_iter().chain(rest) {
+            if budget == 0 || Instant::now() >= deadline {
                 return None;
             }
-            visited += 1;
-            if self.has_state(&node, STATE_FOCUSED) && self.children(&node).is_empty() {
-                return Some(node);
+            if let Some(found) = search(&window, &mut budget) {
+                return Some(found);
             }
-            queue.extend(self.children(&node));
         }
         None
     }
@@ -188,6 +202,33 @@ impl Atspi {
         }
         patches
     }
+}
+
+/// The deepest focused descendant of `start`, breadth-first: each time a focused node is found,
+/// the search restarts inside it. `None` when no descendant is focused, or when `budget` (nodes
+/// visited, shared between calls) or the deadline runs out first.
+fn deepest_focus<N>(
+    start: &N,
+    mut children: impl FnMut(&N) -> Vec<N>,
+    mut focused: impl FnMut(&N) -> bool,
+    budget: &mut usize,
+    deadline: Instant,
+) -> Option<N> {
+    let mut found = None;
+    let mut queue: std::collections::VecDeque<N> = children(start).into();
+    while let Some(node) = queue.pop_front() {
+        if *budget == 0 || Instant::now() >= deadline {
+            return None;
+        }
+        *budget -= 1;
+        if focused(&node) {
+            queue = children(&node).into();
+            found = Some(node);
+        } else {
+            queue.extend(children(&node));
+        }
+    }
+    found
 }
 
 /// Listen for focus changes on the accessibility bus and remember who has focus.
@@ -258,5 +299,51 @@ impl Source for Atspi {
             Some(el) => self.describe(&el, signals.iter().any(|s| s == "selection")),
             None => Vec::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fake tree: node `i` has the children listed at `kids[i]`.
+    fn walk(kids: &[&[usize]], focused: &[usize], budget: usize) -> Option<usize> {
+        let mut budget = budget;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        deepest_focus(
+            &0,
+            |n| kids[*n].to_vec(),
+            |n| focused.contains(n),
+            &mut budget,
+            deadline,
+        )
+    }
+
+    #[test]
+    fn finds_the_focused_child_inside_a_window() {
+        // 0 window > 1 header, 2 scrolled > 3 text view (focused)
+        let kids: &[&[usize]] = &[&[1, 2], &[], &[3], &[]];
+        assert_eq!(walk(kids, &[3], 100), Some(3));
+    }
+
+    #[test]
+    fn keeps_a_focused_container_without_a_focused_child() {
+        // 0 window > 1 document (focused) > 2 paragraph
+        let kids: &[&[usize]] = &[&[1], &[2], &[]];
+        assert_eq!(walk(kids, &[1], 100), Some(1));
+    }
+
+    #[test]
+    fn goes_down_to_the_deepest_focused_node() {
+        // 0 window > 1 document (focused) > 2 section > 3 entry (focused)
+        let kids: &[&[usize]] = &[&[1], &[2], &[3], &[]];
+        assert_eq!(walk(kids, &[1, 3], 100), Some(3));
+    }
+
+    #[test]
+    fn nothing_focused_or_budget_spent_gives_none() {
+        let kids: &[&[usize]] = &[&[1, 2], &[], &[3], &[]];
+        assert_eq!(walk(kids, &[], 100), None);
+        assert_eq!(walk(kids, &[3], 2), None);
     }
 }
