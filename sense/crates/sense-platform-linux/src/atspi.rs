@@ -12,6 +12,7 @@
 //! - the only subscription is to focus changes; the desktop-wide accessibility switch is never touched,
 //!   so applications that build their tree only for assistive tools are simply not seen.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -49,9 +50,32 @@ type Ref = (String, OwnedObjectPath);
 
 pub struct Atspi {
     bus: Connection,
-    /// The accessible that last gained focus, from `object:state-changed:focused` events, leaving
-    /// out windows, frames and applications.
-    last_focused: Arc<Mutex<Option<Ref>>>,
+    /// Where focus is, learned from focus and window-activation events.
+    focus: Arc<Mutex<FocusMemory>>,
+}
+
+/// References only, never content: the last element of each application that gained focus, and
+/// the one that is the best guess now.
+#[derive(Default)]
+struct FocusMemory {
+    current: Option<Ref>,
+    by_app: HashMap<String, Ref>,
+}
+
+impl FocusMemory {
+    /// An element (not a window, frame or application) gained focus.
+    fn focused(&mut self, el: Ref) {
+        self.by_app.insert(el.0.clone(), el.clone());
+        self.current = Some(el);
+    }
+
+    /// A window of `app` became active. Returning to a window sends no new focus event, so that
+    /// application's last focused element becomes the guess again; with none, there is no guess.
+    /// Returns whether an element was restored.
+    fn activated(&mut self, app: &str) -> bool {
+        self.current = self.by_app.get(app).cloned();
+        self.current.is_some()
+    }
 }
 
 impl Atspi {
@@ -74,9 +98,9 @@ impl Atspi {
             .method_timeout(CALL_TIMEOUT)
             .build()
             .ok()?;
-        let last_focused = Arc::new(Mutex::new(None));
-        watch_focus(bus.clone(), last_focused.clone());
-        Some(Atspi { bus, last_focused })
+        let focus = Arc::new(Mutex::new(FocusMemory::default()));
+        watch_focus(bus.clone(), focus.clone());
+        Some(Atspi { bus, focus })
     }
 
     fn call<B, R>(&self, target: &Ref, interface: &str, method: &str, body: &B) -> Option<R>
@@ -163,8 +187,9 @@ impl Atspi {
             }
             found
         };
-        // The usual case: the element named by the last focus event, if it still has focus.
-        let remembered = self.last_focused.lock().unwrap().clone();
+        // The usual case: the element named by the last focus event, or restored when its window
+        // became active again, if it still has focus.
+        let remembered = self.focus.lock().unwrap().current.clone();
         if debug_enabled() {
             match &remembered {
                 Some(el) => eprintln!(
@@ -354,27 +379,29 @@ fn deepest_focus<N>(
     found
 }
 
-/// Listen for focus changes on the accessibility bus and remember who has focus.
-fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
+/// Listen for focus changes and window activations on the accessibility bus and remember who has
+/// focus.
+fn watch_focus(bus: Connection, memory: Arc<Mutex<FocusMemory>>) {
     // Tell the registry someone listens, or applications do not emit the event. The argument list
     // grew over AT-SPI versions; try the current form, then the older one. In the current form the
     // last argument names the one application to hear from; empty means every application.
     let registry = "/org/a11y/atspi/registry";
-    let event = "object:state-changed:focused";
-    let current = bus.call_method(
-        Some(REGISTRY),
-        registry,
-        Some(REGISTRY),
-        "RegisterEvent",
-        &(event, Vec::<String>::new(), ""),
-    );
-    if let Err(e) = current {
-        if debug_enabled() {
-            eprintln!("sense atspi: RegisterEvent (current form) failed: {e}");
-        }
-        if let Err(e) = bus.call_method(Some(REGISTRY), registry, Some(REGISTRY), "RegisterEvent", &(event,)) {
+    for event in ["object:state-changed:focused", "object:state-changed:active"] {
+        let current = bus.call_method(
+            Some(REGISTRY),
+            registry,
+            Some(REGISTRY),
+            "RegisterEvent",
+            &(event, Vec::<String>::new(), ""),
+        );
+        if let Err(e) = current {
             if debug_enabled() {
-                eprintln!("sense atspi: RegisterEvent (older form) failed: {e}");
+                eprintln!("sense atspi: RegisterEvent {event} (current form) failed: {e}");
+            }
+            if let Err(e) = bus.call_method(Some(REGISTRY), registry, Some(REGISTRY), "RegisterEvent", &(event,)) {
+                if debug_enabled() {
+                    eprintln!("sense atspi: RegisterEvent {event} (older form) failed: {e}");
+                }
             }
         }
     }
@@ -404,11 +431,23 @@ fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
                 }
             };
             let fields = fields.fields();
-            let gained = matches!(
-                (fields.first(), fields.get(1)),
-                (Some(Value::Str(detail)), Some(Value::I32(1))) if detail.as_str() == "focused"
-            );
-            if !gained {
+            let gained = |state: &str| {
+                matches!(
+                    (fields.first(), fields.get(1)),
+                    (Some(Value::Str(detail)), Some(Value::I32(1))) if detail.as_str() == state
+                )
+            };
+            let header = msg.header();
+            if gained("active") {
+                if let Some(sender) = header.sender() {
+                    let restored = memory.lock().unwrap().activated(sender.as_str());
+                    if debug_enabled() {
+                        eprintln!("sense atspi: a window became active, remembered element restored: {restored}");
+                    }
+                }
+                continue;
+            }
+            if !gained("focused") {
                 if debug_enabled() {
                     eprintln!(
                         "sense atspi: event dropped, detail {:?}, detail1 {:?}",
@@ -418,7 +457,6 @@ fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
                 }
                 continue;
             }
-            let header = msg.header();
             let (Some(sender), Some(path)) = (header.sender(), header.path()) else {
                 continue;
             };
@@ -443,7 +481,10 @@ fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
                 );
             }
             if keep {
-                *slot.lock().unwrap() = Some((sender.to_string(), path.to_owned().into()));
+                memory
+                    .lock()
+                    .unwrap()
+                    .focused((sender.to_string(), path.to_owned().into()));
             }
         }
     });
@@ -535,6 +576,27 @@ mod tests {
     #[test]
     fn an_unresolved_embedded_object_makes_the_selection_unknown() {
         assert_eq!(expand_embedded("\u{FFFC}", 0, |_| None), None);
+    }
+
+    fn el(app: &str, path: &str) -> Ref {
+        (app.to_string(), OwnedObjectPath::try_from(path).unwrap())
+    }
+
+    #[test]
+    fn returning_to_a_window_restores_its_last_focused_element() {
+        let mut memory = FocusMemory::default();
+        memory.focused(el(":1.1", "/editor/text"));
+        memory.focused(el(":1.2", "/panel/button"));
+        assert!(memory.activated(":1.1"));
+        assert_eq!(memory.current, Some(el(":1.1", "/editor/text")));
+    }
+
+    #[test]
+    fn a_window_with_nothing_remembered_clears_the_guess() {
+        let mut memory = FocusMemory::default();
+        memory.focused(el(":1.1", "/editor/text"));
+        assert!(!memory.activated(":1.3"));
+        assert_eq!(memory.current, None);
     }
 
     #[test]
