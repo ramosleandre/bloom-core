@@ -300,19 +300,26 @@ fn deepest_focus<N>(
 /// Listen for focus changes on the accessibility bus and remember who has focus.
 fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
     // Tell the registry someone listens, or applications do not emit the event. The argument list
-    // grew over AT-SPI versions; try the current form, then the older one.
+    // grew over AT-SPI versions; try the current form, then the older one. In the current form the
+    // last argument names the one application to hear from; empty means every application.
     let registry = "/org/a11y/atspi/registry";
     let event = "object:state-changed:focused";
-    let name = bus.unique_name().map(|n| n.to_string()).unwrap_or_default();
     let current = bus.call_method(
         Some(REGISTRY),
         registry,
         Some(REGISTRY),
         "RegisterEvent",
-        &(event, Vec::<String>::new(), name.as_str()),
+        &(event, Vec::<String>::new(), ""),
     );
-    if current.is_err() {
-        let _ = bus.call_method(Some(REGISTRY), registry, Some(REGISTRY), "RegisterEvent", &(event,));
+    if let Err(e) = current {
+        if debug_enabled() {
+            eprintln!("sense atspi: RegisterEvent (current form) failed: {e}");
+        }
+        if let Err(e) = bus.call_method(Some(REGISTRY), registry, Some(REGISTRY), "RegisterEvent", &(event,)) {
+            if debug_enabled() {
+                eprintln!("sense atspi: RegisterEvent (older form) failed: {e}");
+            }
+        }
     }
     let Ok(rule) = zbus::MatchRule::builder()
         .msg_type(zbus::message::Type::Signal)
@@ -330,8 +337,14 @@ fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
             // Body: (detail, detail1, detail2, any, properties). Only the first two matter here,
             // and the tail changed across versions, so read the fields dynamically.
             let body = msg.body();
-            let Ok(fields) = body.deserialize::<Structure>() else {
-                continue;
+            let fields = match body.deserialize::<Structure>() {
+                Ok(fields) => fields,
+                Err(e) => {
+                    if debug_enabled() {
+                        eprintln!("sense atspi: event body {:?} not decoded: {e}", body.signature());
+                    }
+                    continue;
+                }
             };
             let fields = fields.fields();
             let gained = matches!(
@@ -339,6 +352,13 @@ fn watch_focus(bus: Connection, slot: Arc<Mutex<Option<Ref>>>) {
                 (Some(Value::Str(detail)), Some(Value::I32(1))) if detail.as_str() == "focused"
             );
             if !gained {
+                if debug_enabled() {
+                    eprintln!(
+                        "sense atspi: event dropped, detail {:?}, detail1 {:?}",
+                        fields.first(),
+                        fields.get(1)
+                    );
+                }
                 continue;
             }
             let header = msg.header();
