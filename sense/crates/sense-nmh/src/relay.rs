@@ -16,6 +16,9 @@ use serde_json::Value;
 use crate::wire;
 
 const RETRY_MS: [u64; 4] = [200, 1_000, 3_000, 10_000];
+/// A daemon that has not taken a message within this time has stopped reading: the connection
+/// is dropped and made again, so the bridge never freezes behind it.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The daemon's socket: `SENSE_SOCKET`, else `$XDG_RUNTIME_DIR/sense/sense.sock`, as the daemon
 /// and the other extensions resolve it.
@@ -35,7 +38,9 @@ pub fn debug_enabled() -> bool {
     *ON.get_or_init(|| std::env::var_os("SENSE_DEBUG").is_some())
 }
 
-type Daemon = Arc<Mutex<Option<UnixStream>>>;
+/// The current daemon connection. The lock is held only to take or replace the handle, never
+/// while writing to it.
+type Daemon = Arc<Mutex<Option<Arc<UnixStream>>>>;
 
 /// Relay until the browser closes its side. Returns when stdin ends.
 pub fn run<R, W>(mut browser_in: R, browser_out: W, socket: PathBuf)
@@ -75,12 +80,17 @@ where
         if debug_enabled() {
             eprintln!("sense-nmh: browser → daemon, {} bytes", line.len());
         }
-        let mut guard = daemon.lock().unwrap();
         // No daemon: nobody asked, nothing to deliver. The message is dropped.
-        if let Some(s) = guard.as_mut() {
-            if s.write_all(line.as_bytes()).is_err() {
-                *guard = None;
+        let Some(stream) = daemon.lock().unwrap().clone() else {
+            continue;
+        };
+        if (&*stream).write_all(line.as_bytes()).is_err() {
+            // Gone, or stopped reading for `WRITE_TIMEOUT`: end this connection. The reader
+            // thread sees it end and connects again.
+            if debug_enabled() {
+                eprintln!("sense-nmh: the daemon did not take a message, reconnecting");
             }
+            let _ = stream.shutdown(std::net::Shutdown::Both);
         }
     }
 
@@ -113,6 +123,7 @@ fn daemon_loop<W: Write>(socket: &Path, out: &Arc<Mutex<W>>, daemon: &Daemon, st
 
 fn connect(socket: &Path) -> Option<UnixStream> {
     let mut stream = UnixStream::connect(socket).ok()?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT)).ok()?;
     let mut line = wire::hello().to_string();
     line.push('\n');
     stream.write_all(line.as_bytes()).ok()?;
@@ -124,7 +135,7 @@ fn connect(socket: &Path) -> Option<UnixStream> {
 
 fn serve<W: Write>(stream: UnixStream, out: &Arc<Mutex<W>>, daemon: &Daemon, stop: &AtomicBool) {
     let Ok(reader) = stream.try_clone() else { return };
-    *daemon.lock().unwrap() = Some(stream);
+    *daemon.lock().unwrap() = Some(Arc::new(stream));
     if stop.load(Ordering::SeqCst) {
         return;
     }
@@ -229,6 +240,50 @@ mod tests {
         // The browser closes the port: the relay ends.
         browser.shutdown(std::net::Shutdown::Both).unwrap();
         relay.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A daemon that accepts the connection and then never reads: the bridge must not freeze
+    /// behind it. It gives up on that connection and makes a new one.
+    #[test]
+    fn a_daemon_that_stops_reading_does_not_freeze_the_bridge() {
+        let dir = std::env::temp_dir().join(format!("sense-nmh-stuck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("sense.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+
+        let (browser, host_side) = UnixStream::pair().unwrap();
+        let host_in = host_side.try_clone().unwrap();
+        let relay = std::thread::spawn(move || run(host_in, host_side, socket));
+
+        let (stuck, _) = listener.accept().unwrap();
+        let answer = json!({ "method": "source.result", "params": { "request_id": 1, "patches": [
+            { "type": "browser_tab", "window": "1", "tab": "2", "focused": true, "selection": "x".repeat(200_000) } ] } });
+        // Far more than the socket buffers hold. Without the timeout this blocks for ever.
+        let started = Instant::now();
+        let writer = {
+            let mut browser = browser.try_clone().unwrap();
+            std::thread::spawn(move || {
+                for _ in 0..40 {
+                    wire::write_frame(&mut browser, &answer).unwrap();
+                }
+            })
+        };
+        let (fresh, _) = listener.accept().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        // The new connection is read: the messages still coming from the browser reach it.
+        fresh.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut fresh = BufReader::new(fresh);
+        assert_eq!(read_line(&mut fresh)["method"], "source.hello");
+        assert_eq!(read_line(&mut fresh)["method"], "source.result");
+        let drain = std::thread::spawn(move || std::io::copy(&mut fresh, &mut std::io::sink()));
+        writer.join().unwrap();
+        drop(stuck);
+
+        browser.shutdown(std::net::Shutdown::Both).unwrap();
+        relay.join().unwrap();
+        let _ = drain.join();
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

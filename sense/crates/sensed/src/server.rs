@@ -14,6 +14,8 @@ use sense_schema::protocol::{Observation, Patch, ReadResult, SourceHello};
 use sense_schema::{Level, Os, Session};
 use serde_json::{json, Value};
 
+const SOURCE_WRITE_TIMEOUT: Duration = Duration::from_millis(250);
+
 /// An extension connected over the socket, seen by the engine as an ordinary source.
 #[derive(Clone)]
 struct Remote {
@@ -38,6 +40,9 @@ impl Source for Remote {
         let patches = if sent {
             rx.recv_timeout(deadline).unwrap_or_default()
         } else {
+            // The source stopped reading (or left): end its connection rather than let the
+            // next capture block on it again. It reconnects on its own.
+            let _ = self.writer.lock().unwrap().shutdown(std::net::Shutdown::Both);
             Vec::new()
         };
         self.pending.lock().unwrap().remove(&request_id);
@@ -242,6 +247,9 @@ fn connection(stream: UnixStream, shared: Arc<Mutex<Shared>>) {
                 reply(&writer, &id, Err(("bad_request", "malformed source.hello".into())));
                 return;
             };
+            // A capture writes to sources while holding the engine: a source that stops reading
+            // must not hold it for long.
+            let _ = writer.lock().unwrap().set_write_timeout(Some(SOURCE_WRITE_TIMEOUT));
             let remote = Remote {
                 hello: hello.clone(),
                 writer: writer.clone(),
