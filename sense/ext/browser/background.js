@@ -256,4 +256,12 @@ function readFrame(wantSelection, wantElement, wantText) {
 
 api.runtime.onStartup.addListener(connect);
 api.runtime.onInstalled.addListener(connect);
+// The toolbar button connects again at once. Chrome may stop the service worker while it waits
+// between retries, and the pending retry dies with it; a click starts the worker and retries.
+api.action.onClicked.addListener(() => {
+    clearTimeout(timer);
+    timer = null;
+    attempt = 0;
+    connect();
+});
 connect();
