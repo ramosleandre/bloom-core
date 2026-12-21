@@ -1,0 +1,15 @@
+[package]
+name = "sense-nmh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Native-messaging bridge: relays between the Sense browser extension and the Sense daemon."
+
+[dependencies]
+sense-schema = { path = "../sense-schema" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

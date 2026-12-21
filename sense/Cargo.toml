@@ -6,6 +6,7 @@ members = [
     "crates/sense-platform-linux",
     "crates/sensed",
     "crates/sense-cli",
+    "crates/sense-nmh",
 ]
 
 [workspace.package]

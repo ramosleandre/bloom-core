@@ -539,6 +539,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sense-nmh"
+version = "0.0.1"
+dependencies = [
+ "sense-schema",
+ "serde_json",
+]
+
+[[package]]
 name = "sense-platform-linux"
 version = "0.0.1"
 dependencies = [
