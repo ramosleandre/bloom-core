@@ -177,7 +177,8 @@ function readFrame(wantSelection, wantElement, wantText) {
     const secure = type === 'password' || SECRET_AUTOCOMPLETE.test(autocomplete);
     const textInput = tag === 'input' && TEXT_INPUTS.has(type);
     const leaf = tag !== 'iframe' && tag !== 'frame';
-    const top = globalThis.top === globalThis;
+    // `window`, not `globalThis`: in a Firefox content script the global is a sandbox, not the page.
+    const top = window.top === window.self;
     const out = {focused: document.hasFocus(), leaf, context, secure};
     if (context) return out;
     // The selection and the focused element come from one frame only: the one the user is in
