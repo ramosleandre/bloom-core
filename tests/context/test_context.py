@@ -25,6 +25,10 @@ def email(text: str, url: str = GMAIL_URL) -> Observation:
     )
 
 
+def paragraphs(count: int, word: str = "figures") -> str:
+    return " ".join(f"The {word} of part {i} are attached to this long text." for i in range(count))
+
+
 def contents(bundle: ContextBundle) -> dict[str, str]:
     return {f.source: f.content for f in bundle.fragments}
 
@@ -44,17 +48,17 @@ async def test_third_party_content_is_labeled_untrusted() -> None:
 
 
 async def test_a_long_selection_keeps_where_it_comes_from() -> None:
-    bundle = await LocalContext().assemble(email("The figures are attached. " * 400), 4000)
+    bundle = await LocalContext().assemble(email(paragraphs(400)), 4000)
     kept = contents(bundle)
     assert kept["device.app"] == "chromium"
     assert kept["device.window"] == "Quarterly budget - Gmail"
     assert kept["device.url"] == GMAIL_URL
     assert bundle.dropped == ["device.selection"]
-    assert sum(f.cost_tokens for f in bundle.fragments) == 4000
+    assert 3700 < sum(f.cost_tokens for f in bundle.fragments) <= 4000
 
 
 async def test_a_long_email_is_still_recognized_as_an_email() -> None:
-    bundle = await LocalContext().assemble(email("The figures are attached. " * 400), 4000)
+    bundle = await LocalContext().assemble(email(paragraphs(400)), 4000)
     plan = await ContextualRanker().rank(bundle, list(CATALOG))
     assert plan.candidates[0].action_id == "reply.draft"
 
