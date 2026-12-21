@@ -27,6 +27,12 @@ const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const TEXT: &str = "org.a11y.atspi.Text";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+const HYPERTEXT: &str = "org.a11y.atspi.Hypertext";
+const HYPERLINK: &str = "org.a11y.atspi.Hyperlink";
+/// The character a hypertext element puts where a child element sits (Firefox, WebKit).
+const EMBEDDED_OBJECT: char = '\u{FFFC}';
+/// How many levels of embedded children a selection is followed into.
+const EMBED_DEPTH: u32 = 8;
 /// Characters read from an editable field to tell whether its text is masked.
 const MASK_PROBE_CHARS: i32 = 64;
 const CALL_TIMEOUT: Duration = Duration::from_millis(100);
@@ -195,7 +201,49 @@ impl Atspi {
         None
     }
 
-    fn describe(&self, el: &Ref, want_selection: bool) -> Vec<Patch> {
+    /// The child element that an embedded-object character at `offset` in `el`'s text stands for.
+    fn embedded_at(&self, el: &Ref, offset: i32) -> Option<Ref> {
+        let index: i32 = self.call(el, HYPERTEXT, "GetLinkIndex", &(offset,))?;
+        if index < 0 {
+            return None;
+        }
+        let link: Ref = self.call(el, HYPERTEXT, "GetLink", &(index,))?;
+        self.call(&link, HYPERLINK, "GetObject", &(0i32,))
+    }
+
+    /// The selected text of `el`: `Some("")` when nothing is selected, `None` when it cannot be
+    /// known. In hypertext (a web page) the selection of a document or paragraph shows each child
+    /// element as U+FFFC; each one is replaced by the selected part of that child, its whole text
+    /// when the selection covers it. If any child cannot be resolved the answer is `None`, never
+    /// U+FFFC.
+    fn selection_text(&self, el: &Ref, depth: u32, deadline: Instant) -> Option<String> {
+        let n: i32 = self.call(el, TEXT, "GetNSelections", &())?;
+        if n <= 0 {
+            return Some(String::new());
+        }
+        let (start, end): (i32, i32) = self.call(el, TEXT, "GetSelection", &(0i32,))?;
+        self.text_range(el, start, end, depth, deadline)
+    }
+
+    fn text_range(&self, el: &Ref, start: i32, end: i32, depth: u32, deadline: Instant) -> Option<String> {
+        let text: String = self.call(el, TEXT, "GetText", &(start, end))?;
+        if !text.contains(EMBEDDED_OBJECT) {
+            return Some(text);
+        }
+        if depth == 0 || Instant::now() >= deadline {
+            return None;
+        }
+        let expanded = expand_embedded(&text, start, |offset| {
+            let child = self.embedded_at(el, offset)?;
+            match self.selection_text(&child, depth - 1, deadline)? {
+                part if !part.is_empty() => Some(part),
+                _ => self.text_range(&child, 0, -1, depth - 1, deadline),
+            }
+        })?;
+        (!expanded.contains(EMBEDDED_OBJECT)).then_some(expanded)
+    }
+
+    fn describe(&self, el: &Ref, want_selection: bool, deadline: Instant) -> Vec<Patch> {
         let raw_role = self.role_name(el);
         let states = self.states(el);
         let bit = |b: u32| states.get((b / 32) as usize).is_some_and(|w| w & (1 << (b % 32)) != 0);
@@ -213,22 +261,17 @@ impl Atspi {
             value_len: None,
             caret: None,
         }];
-        // A secure field is described, never read.
+        // A secure field is described, never read. A selection that cannot be resolved is left
+        // out, which the engine reports as unavailable.
         if want_selection && !secure {
-            if let Some(n) = self.call::<_, i32>(el, TEXT, "GetNSelections", &()) {
-                let text = if n > 0 {
-                    self.call::<_, (i32, i32)>(el, TEXT, "GetSelection", &(0i32,))
-                        .and_then(|(start, end)| self.call::<_, String>(el, TEXT, "GetText", &(start, end)))
-                } else {
-                    Some(String::new())
-                };
-                if let Some(text) = text {
-                    patches.push(Patch::Selection {
-                        text: Some(text),
-                        len: None,
-                        quality: Quality::Exact,
-                    });
-                }
+            match self.selection_text(el, EMBED_DEPTH, deadline) {
+                Some(text) => patches.push(Patch::Selection {
+                    text: Some(text),
+                    len: None,
+                    quality: Quality::Exact,
+                }),
+                None if debug_enabled() => eprintln!("sense atspi: selection not resolved, reported unavailable"),
+                None => {}
             }
         }
         patches
@@ -268,6 +311,20 @@ fn map_role(raw_role: &str, editable: bool, multiline: bool, secure: bool) -> Ro
 /// Text shown as mask characters only, as a password field displays it.
 fn is_masked(text: &str) -> bool {
     !text.is_empty() && text.chars().all(|c| matches!(c, '\u{25CF}' | '\u{2022}'))
+}
+
+/// `text`, which starts at character `start` of its element, with each embedded-object character
+/// replaced by what `resolve` returns for its offset. `None` if any of them cannot be resolved.
+fn expand_embedded(text: &str, start: i32, mut resolve: impl FnMut(i32) -> Option<String>) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    for (i, c) in text.chars().enumerate() {
+        if c == EMBEDDED_OBJECT {
+            out.push_str(&resolve(start + i32::try_from(i).ok()?)?);
+        } else {
+            out.push(c);
+        }
+    }
+    Some(out)
 }
 
 /// The deepest focused descendant of `start`, breadth-first: each time a focused node is found,
@@ -405,7 +462,7 @@ impl Source for Atspi {
     fn read_current(&self, signals: &[String], deadline: Duration) -> Vec<Patch> {
         let until = Instant::now() + deadline;
         match self.focused(until) {
-            Some(el) => self.describe(&el, signals.iter().any(|s| s == "selection")),
+            Some(el) => self.describe(&el, signals.iter().any(|s| s == "selection"), until),
             None => Vec::new(),
         }
     }
@@ -465,6 +522,19 @@ mod tests {
         for role in ["text box", "entry", "document web", "terminal", "password text"] {
             assert!(!is_container_role(role), "{role}");
         }
+    }
+
+    #[test]
+    fn embedded_objects_are_replaced_by_their_text() {
+        let text = "a \u{FFFC} b \u{FFFC}";
+        let got = expand_embedded(text, 10, |offset| Some(format!("<{offset}>")));
+        assert_eq!(got.as_deref(), Some("a <12> b <16>"));
+        assert_eq!(expand_embedded("plain", 0, |_| None).as_deref(), Some("plain"));
+    }
+
+    #[test]
+    fn an_unresolved_embedded_object_makes_the_selection_unknown() {
+        assert_eq!(expand_embedded("\u{FFFC}", 0, |_| None), None);
     }
 
     #[test]
