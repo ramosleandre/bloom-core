@@ -297,6 +297,10 @@ pub struct Document {
     pub url: Field<String>,
     pub path: Field<String>,
     pub title: Field<String>,
+    /// The document's main text (a page's article or mail body). Content-class, untrusted: read
+    /// only when the capture asks for it (`content: [{ "kind": "document" }]`), otherwise
+    /// unavailable with reason `not_requested`. Never retained after the capture.
+    pub text: Field<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub excluded: Option<ExcludedBy>,
 }

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Sense",
   "version": "0.0.1",
-  "description": "Sense source for the browser: reports the focused tab's address, title, selection and focused field to the local Sense service when it asks. Nothing leaves the computer.",
+  "description": "Sense source for the browser: when the local Sense service asks, reports the focused tab's address, title, selection, focused field and, if requested, its main text. Nothing leaves the computer.",
   "permissions": ["nativeMessaging", "scripting"],
   "host_permissions": ["http://*/*", "https://*/*", "file:///*"],
   "background": {

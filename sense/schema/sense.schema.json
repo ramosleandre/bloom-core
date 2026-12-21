@@ -314,6 +314,7 @@
       "type": "object",
       "required": [
         "path",
+        "text",
         "title",
         "url"
       ],
@@ -330,6 +331,14 @@
         },
         "path": {
           "$ref": "#/definitions/Field_for_String"
+        },
+        "text": {
+          "description": "The document's main text (a page's article or mail body). Content-class, untrusted: read only when the capture asks for it (`content: [{ \"kind\": \"document\" }]`), otherwise unavailable with reason `not_requested`. Never retained after the capture.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Field_for_String"
+            }
+          ]
         },
         "title": {
           "$ref": "#/definitions/Field_for_String"
@@ -1355,6 +1364,13 @@
             },
             "tab": {
               "type": "string"
+            },
+            "text": {
+              "description": "The page's main text: a visible mail body, else the article or main region, else the visible paragraphs, headings, list items and code blocks outside navigation. Read only when the read asks for `document.text`; absent otherwise.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "title": {
               "type": [

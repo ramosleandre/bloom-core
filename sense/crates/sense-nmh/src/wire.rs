@@ -21,7 +21,7 @@ pub const MAX_TO_BROWSER: usize = 1024 * 1024;
 
 /// The source this bridge announces. It is fixed here, not taken from the extension.
 pub const SOURCE_ID: &str = "ext.browser";
-pub const PROVIDES: [&str; 4] = ["browser", "document", "selection", "focus.element"];
+pub const PROVIDES: [&str; 5] = ["browser", "document", "document.text", "selection", "focus.element"];
 
 /// Read one message from the browser. `Ok(None)` on a clean end of stream (the browser closed
 /// the port, or exited).

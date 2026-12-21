@@ -3,7 +3,7 @@
 //! Scenarios of `sense/spec/05-testing.md` that need no desktop.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sense_core::engine::unknown_session;
@@ -21,6 +21,8 @@ struct Fake {
     channel: Channel,
     provides: &'static [&'static str],
     answers: Vec<Patch>,
+    /// The signals each read asked for.
+    asked: Mutex<Vec<Vec<String>>>,
 }
 
 impl Source for Fake {
@@ -32,7 +34,8 @@ impl Source for Fake {
             provides: self.provides.iter().map(|s| s.to_string()).collect(),
         }
     }
-    fn read_current(&self, _signals: &[String], _deadline: Duration) -> Vec<Patch> {
+    fn read_current(&self, signals: &[String], _deadline: Duration) -> Vec<Patch> {
+        self.asked.lock().unwrap().push(signals.to_vec());
         self.answers.clone()
     }
 }
@@ -57,6 +60,7 @@ fn compositor(raw_id: &str, title: &str) -> Fake {
                 capture_protected: false,
             },
         ],
+        asked: Mutex::default(),
     }
 }
 
@@ -70,6 +74,7 @@ fn accessibility(selection: &str) -> Fake {
             len: None,
             quality: Quality::Exact,
         }],
+        asked: Mutex::default(),
     }
 }
 
@@ -84,6 +89,7 @@ fn tab() -> BrowserTab {
         title: Some(PAGE.into()),
         audible: false,
         selection: Some(PICKED.into()),
+        text: None,
         element: Some(element(Role::WebArea, false)),
     }
 }
@@ -109,8 +115,9 @@ fn browser(t: BrowserTab) -> Fake {
     Fake {
         id: "ext.browser",
         channel: Channel::AppExtension,
-        provides: &["browser", "document", "selection", "focus.element"],
+        provides: &["browser", "document", "document.text", "selection", "focus.element"],
         answers: vec![Patch::BrowserTab(t)],
+        asked: Mutex::default(),
     }
 }
 
@@ -129,6 +136,11 @@ fn engine(level: Level) -> Engine {
 /// The compositor reports `raw_id` in front, with one focused window titled `title`; then a
 /// capture asks every source.
 fn capture_with(raw_id: &str, title: &str, others: &[&dyn Source]) -> Snapshot {
+    capture_content(raw_id, title, others, &[])
+}
+
+/// The same, with deep reads (`content`) in the request.
+fn capture_content(raw_id: &str, title: &str, others: &[&dyn Source], content: &[&str]) -> Snapshot {
     let mut e = engine(Level::OnRequest);
     let comp = compositor(raw_id, title);
     let mut sources: Vec<&dyn Source> = vec![&comp];
@@ -155,6 +167,7 @@ fn capture_with(raw_id: &str, title: &str, others: &[&dyn Source]) -> Snapshot {
     let req = CaptureRequest {
         client: "test-client".into(),
         want: ["focus", "selection", "document", "browser"].map(String::from).to_vec(),
+        content: content.iter().map(|k| k.to_string()).collect(),
         ..CaptureRequest::default()
     };
     // The browser answers first, as it does in the daemon: attaching happens at the end.
@@ -345,6 +358,123 @@ fn outside_the_on_request_level_a_browser_that_lost_the_focus_leaves_no_stale_ta
     let snap = e.capture(&req, &[]);
     assert_eq!(url_of(&snap), None);
     assert!(snap.browser.unwrap().windows.is_empty());
+}
+
+const BODY: &str = "Hi Sam,\nThe invoice is attached. Card: 4111 1111 1111 1111.\nBest, Alex";
+const FIREFOX_TITLE: &str = "Release notes — Mozilla Firefox";
+
+fn with_body(t: BrowserTab) -> Fake {
+    browser(BrowserTab {
+        text: Some(BODY.into()),
+        selection: Some(String::new()),
+        ..t
+    })
+}
+
+#[test]
+fn the_page_text_is_read_only_when_the_client_asks_for_it() {
+    // Not asked: the browser is not asked for it either, and the field says why it is missing.
+    let ext = with_body(tab());
+    let snap = capture_with("org.mozilla.firefox", FIREFOX_TITLE, &[&ext]);
+    assert!(ext
+        .asked
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|s| !s.contains(&"document.text".to_string())));
+    let doc = snap.document.as_ref().unwrap();
+    assert_eq!(doc.text.reason(), Some(Reason::NotRequested));
+    assert!(!serde_json::to_string(&snap).unwrap().contains("invoice"));
+    assert!(card::render(&snap).contains("document text (not requested)"));
+
+    // Asked: served as content, sanitized and redacted by the core, fenced in the card.
+    let ext = with_body(tab());
+    let snap = capture_content("org.mozilla.firefox", FIREFOX_TITLE, &[&ext], &["document"]);
+    assert!(ext.asked.lock().unwrap()[0].contains(&"document.text".to_string()));
+    let text = snap.document.as_ref().unwrap().text.known().unwrap();
+    assert!(
+        text.value.starts_with("Hi Sam,\nThe invoice is attached."),
+        "{}",
+        text.value
+    );
+    assert!(!text.value.contains("4111") && text.redacted);
+    assert_eq!(text.via, "ext.browser");
+    assert_eq!(text.sensitivity, sense_schema::Sensitivity::Content);
+    let rendered = card::render(&snap);
+    assert!(rendered.contains("document text (exact, "), "{rendered}");
+    assert!(
+        rendered.contains("<document source=\"ext.browser\" trust=\"third-party\">\nHi Sam,"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("selection: nothing selected"), "{rendered}");
+}
+
+#[test]
+fn the_page_text_follows_the_opt_outs() {
+    for (t, what) in [
+        (BrowserTab { private: true, ..tab() }, "private window"),
+        (
+            BrowserTab {
+                context: Some(ContextHint::NoContext),
+                ..tab()
+            },
+            "none hint",
+        ),
+        (
+            BrowserTab {
+                context: Some(ContextHint::MetadataOnly),
+                ..tab()
+            },
+            "metadata hint",
+        ),
+        (
+            BrowserTab {
+                element: Some(element(Role::SecureTextField, true)),
+                ..tab()
+            },
+            "secure field",
+        ),
+    ] {
+        let ext = with_body(t);
+        let snap = capture_content("org.mozilla.firefox", FIREFOX_TITLE, &[&ext], &["document"]);
+        assert!(!serde_json::to_string(&snap).unwrap().contains("invoice"), "{what}");
+        assert_eq!(snap.document.unwrap().text.reason(), Some(Reason::Excluded), "{what}");
+    }
+    // Another application in front: the page text is not attached to it.
+    let ext = with_body(tab());
+    let snap = capture_content("org.gnome.Ptyxis", "~/src", &[&ext], &["document"]);
+    assert!(!serde_json::to_string(&snap).unwrap().contains("invoice"));
+}
+
+#[test]
+fn the_page_text_is_never_kept_past_its_capture() {
+    let mut e = engine(Level::SessionAwareness);
+    let ext = with_body(tab());
+    e.register_source(ext.hello());
+    let asked = CaptureRequest {
+        content: vec!["document".into()],
+        ..CaptureRequest::default()
+    };
+    assert!(e.capture(&asked, &[&ext]).document.unwrap().text.value().is_some());
+    // The next capture asks for the text again, from a browser that does not answer.
+    let silent = Fake {
+        answers: vec![],
+        ..browser(tab())
+    };
+    assert!(e.capture(&asked, &[&silent]).document.unwrap().text.value().is_none());
+    // An ambient report carrying text: the text is dropped at the gate.
+    e.apply(Observation {
+        via: "ext.browser".into(),
+        channel: Channel::AppExtension,
+        at: "t".into(),
+        patch: Patch::BrowserTab(BrowserTab {
+            text: Some(BODY.into()),
+            ..tab()
+        }),
+        on_request: false,
+    });
+    let snap = e.capture(&asked, &[]);
+    assert!(!serde_json::to_string(&snap).unwrap().contains("invoice"));
 }
 
 #[test]

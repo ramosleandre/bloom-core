@@ -180,6 +180,8 @@ struct Document {                   // for the focused window; derived by preced
     url: F<String>,                 // Personal
     path: F<String>,                // Personal
     title: F<String>,               // Personal
+    text: F<String>,                // Content; only when the capture's `content` names `document`,
+                                    // else Unavailable(NotRequested); never retained
     mime: F<String>,
     page_meta: Option<F<PageMeta>>,
     excluded: Option<ExcludedBy>,

@@ -347,6 +347,13 @@ fn reader_loop(
                 if let Some(w) = params.get("want").and_then(Value::as_array) {
                     req.want = w.iter().filter_map(|v| v.as_str().map(String::from)).collect();
                 }
+                // Deep reads, as kinds: `[{ "kind": "document" }]` (or the bare kind names).
+                if let Some(c) = params.get("content").and_then(Value::as_array) {
+                    req.content = c
+                        .iter()
+                        .filter_map(|v| v.get("kind").unwrap_or(v).as_str().map(String::from))
+                        .collect();
+                }
                 if let Some(d) = params.get("deadline_ms").and_then(Value::as_u64) {
                     req.deadline = Duration::from_millis(d.min(5_000));
                 }

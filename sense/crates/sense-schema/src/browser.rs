@@ -50,6 +50,11 @@ pub struct BrowserTab {
     /// The exact selection in the page. `Some("")` means "nothing selected"; absent means not read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<String>,
+    /// The page's main text: a visible mail body, else the article or main region, else the
+    /// visible paragraphs, headings, list items and code blocks outside navigation. Read only
+    /// when the read asks for `document.text`; absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
     /// The focused element in the page. Secure fields are described, never read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub element: Option<Element>,

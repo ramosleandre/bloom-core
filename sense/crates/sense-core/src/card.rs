@@ -31,6 +31,24 @@ fn quality(q: Quality) -> &'static str {
 /// Tags that would let content close its own block are neutralized.
 fn inert(text: &str) -> String {
     text.replace("</selection>", "<\u{2060}/selection>")
+        .replace("</document>", "<\u{2060}/document>")
+}
+
+/// A third-party text block: a summary line for the prose, and the fenced block itself.
+fn fenced(tag: &str, label: &str, t: &sense_schema::Observed<String>) -> (String, String) {
+    let red = if t.redacted { ", partly redacted" } else { "" };
+    let tr = if t.truncated { ", truncated" } else { "" };
+    let line = format!(
+        "{label} ({}, {} chars{red}{tr}): see <{tag}>\n",
+        quality(t.quality),
+        t.value.chars().count()
+    );
+    let block = format!(
+        "<{tag} source=\"{}\" trust=\"third-party\">\n{}\n</{tag}>\n",
+        t.via,
+        inert(&t.value)
+    );
+    (line, block)
 }
 
 pub fn render(s: &Snapshot) -> String {
@@ -100,25 +118,27 @@ pub fn render(s: &Snapshot) -> String {
         }
     }
 
-    let mut selection_block = None;
+    let mut blocks: Vec<String> = Vec::new();
     if let Some(sel) = &s.selection {
         match &sel.text {
             Field::Known(t) if t.value.is_empty() => out.push_str("selection: nothing selected\n"),
             Field::Known(t) => {
-                let red = if t.redacted { ", partly redacted" } else { "" };
-                let tr = if t.truncated { ", truncated" } else { "" };
-                out.push_str(&format!(
-                    "selection ({}, {} chars{red}{tr}): see <selection>\n",
-                    quality(t.quality),
-                    t.value.chars().count()
-                ));
-                selection_block = Some(format!(
-                    "<selection source=\"{}\" trust=\"third-party\">\n{}\n</selection>\n",
-                    t.via,
-                    inert(&t.value)
-                ));
+                let (line, block) = fenced("selection", "selection", t);
+                out.push_str(&line);
+                blocks.push(block);
             }
             Field::Unavailable { unavailable } => note("selection", Some(*unavailable)),
+        }
+    }
+    if let Some(d) = &s.document {
+        match &d.text {
+            Field::Known(t) if t.value.is_empty() => out.push_str("document text: empty\n"),
+            Field::Known(t) => {
+                let (line, block) = fenced("document", "document text", t);
+                out.push_str(&line);
+                blocks.push(block);
+            }
+            Field::Unavailable { unavailable } => note("document text", Some(*unavailable)),
         }
     }
 
@@ -152,7 +172,7 @@ pub fn render(s: &Snapshot) -> String {
     if !unavailable.is_empty() {
         out.push_str(&format!("unavailable: {}\n", unavailable.join("; ")));
     }
-    if let Some(b) = selection_block {
+    for b in blocks {
         out.push('\n');
         out.push_str(&b);
     }

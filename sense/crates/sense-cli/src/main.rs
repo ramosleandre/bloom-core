@@ -24,8 +24,9 @@ mod unix {
 
     const USAGE: &str = "usage: sense [--socket PATH] <command>
   caps                               what this session can observe
-  capture [--want a,b] [--deadline MS] [--card]
-                                     the context, now (default: session,focus,selection,document)
+  capture [--want a,b] [--content document] [--deadline MS] [--card]
+                                     the context, now (default: session,focus,selection,document);
+                                     --content document also reads the page or mail text
   level [paused|on_request|session_awareness]
                                      show or set the observation level
   log                                the access ledger: who read what, never the content
@@ -90,6 +91,9 @@ mod unix {
                 let mut params = json!({});
                 if let Some(w) = flag("--want") {
                     params["want"] = json!(w.split(',').collect::<Vec<_>>());
+                }
+                if let Some(c) = flag("--content") {
+                    params["content"] = json!(c.split(',').map(|k| json!({ "kind": k })).collect::<Vec<_>>());
                 }
                 if let Some(d) = flag("--deadline").and_then(|d| d.parse::<u64>().ok()) {
                     params["deadline_ms"] = json!(d);

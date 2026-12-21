@@ -3,7 +3,8 @@
 //
 // Rules this file keeps:
 // - it reads only when the Sense service asks (on-request level: no background reading), and
-//   only the active tab of the browser window that has the input focus;
+//   only the active tab of the browser window that has the input focus; the page's main text
+//   only when the read names `document.text`;
 // - requests are a closed set (`source.read`); nothing received is ever evaluated, and page text
 //   is sent as data;
 // - only http, https and file pages are read; private windows report `private: true` and nothing
@@ -14,7 +15,7 @@ const api = globalThis.browser ?? globalThis.chrome;
 const HOST = 'local.bloom.sense';
 const RETRY_MS = [1000, 5000, 30000, 60000];
 const READABLE = /^(https?|file):/;
-const KNOWN_SIGNALS = new Set(['browser', 'document', 'selection', 'focus.element']);
+const KNOWN_SIGNALS = new Set(['browser', 'document', 'document.text', 'selection', 'focus.element']);
 
 let port = null;
 let attempt = 0;
@@ -92,7 +93,9 @@ async function read(asked, budget) {
     const wantSelection = asked.has('selection');
     const wantElement = asked.has('focus.element');
     const wantDocument = asked.has('document') || asked.has('browser');
-    const page = await withDeadline(readTab(tab.id, wantSelection, wantElement), budget - (Date.now() - started));
+    const wantText = asked.has('document.text');
+    const page = await withDeadline(readTab(tab.id, wantSelection, wantElement, wantText),
+        budget - (Date.now() - started));
     if (page === TIMED_OUT) {
         // The page did not answer in time, so its hint is unknown: report nothing from it.
         return [facts];
@@ -108,6 +111,8 @@ async function read(asked, budget) {
     if (!page || facts.context === 'metadata') return [facts];
     if (wantElement && page.element) facts.element = page.element;
     if (wantSelection && typeof page.selection === 'string') facts.selection = page.selection;
+    // A secure field has the focus: no content from the page at all.
+    if (wantText && !page.secure && typeof page.text === 'string') facts.text = page.text;
     return [facts];
 }
 
@@ -126,11 +131,11 @@ function withDeadline(promise, ms) {
     });
 }
 
-async function readTab(tabId, wantSelection, wantElement) {
+async function readTab(tabId, wantSelection, wantElement, wantText) {
     const results = await api.scripting.executeScript({
         target: {tabId, allFrames: true},
         func: readFrame,
-        args: [wantSelection, wantElement],
+        args: [wantSelection, wantElement, wantText],
     });
     const frames = results.map((r) => ({frameId: r.frameId, ...(r.result ?? {})}));
     const top = frames.find((f) => f.frameId === 0);
@@ -140,14 +145,23 @@ async function readTab(tabId, wantSelection, wantElement) {
     const focused = frames.find((f) => f.focused && f.leaf) ?? top;
     const hints = [top.context, focused.context];
     const context = hints.includes('none') ? 'none' : hints.includes('metadata') ? 'metadata' : null;
-    return {context, selection: focused.selection, element: focused.element};
+    return {
+        context,
+        selection: focused.selection,
+        element: focused.element,
+        secure: Boolean(focused.secure),
+        text: top.text,
+    };
 }
 
 // Runs inside the page (the extension's isolated world), once per frame. It must be
 // self-contained: it is serialized and injected. It returns plain data and never reads the
 // value of a secure field.
-function readFrame(wantSelection, wantElement) {
+function readFrame(wantSelection, wantElement, wantText) {
     const MAX_TEXT = 1000000;
+    // The page's main text is capped just above the engine's 64 KiB, so the engine still sees,
+    // and reports, that it was cut.
+    const MAX_PAGE_TEXT = 64 * 1024 + 1;
     const MAX_LABEL = 200;
     const SECRET_AUTOCOMPLETE = /\b(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp(-month|-year)?)\b/;
     const TEXT_INPUTS = new Set(['', 'text', 'search', 'email', 'url', 'tel', 'number']);
@@ -167,6 +181,7 @@ function readFrame(wantSelection, wantElement) {
         focused: document.hasFocus(),
         leaf: tag !== 'iframe' && tag !== 'frame',
         context,
+        secure,
     };
     if (context) return out;
 
@@ -210,6 +225,31 @@ function readFrame(wantSelection, wantElement) {
         } else {
             out.selection = (globalThis.getSelection()?.toString() ?? '').slice(0, MAX_TEXT);
         }
+    }
+
+    // The main text, from the top document only, in the order that works on real pages: a
+    // visible mail body (Gmail's `.a3s`, or a document region inside the main region; the last
+    // one is the open message of a thread), else the article or main region, else the visible
+    // paragraphs, headings, list items and code blocks outside navigation, headers and footers.
+    // `innerText` is the rendered text: hidden elements and form field values are not in it.
+    if (wantText && !secure && globalThis.top === globalThis) {
+        const shown = (n) => n.getClientRects().length > 0 && (n.innerText ?? '').trim() !== '';
+        const mail = [...document.querySelectorAll('[role="main"] .a3s, [role="main"] [role="document"]')]
+            .filter(shown).at(-1);
+        const main = document.querySelector('article, main, [role="main"]');
+        let text;
+        if (mail) text = mail.innerText;
+        else if (main && shown(main)) text = main.innerText;
+        else {
+            const BLOCKS = 'p, h1, h2, h3, li, pre';
+            text = [...document.querySelectorAll(BLOCKS)]
+                .filter((n) => n.getClientRects().length > 0 && !n.closest('nav, aside, header, footer') &&
+                    !n.parentElement?.closest(BLOCKS))
+                .map((n) => n.innerText.trim())
+                .filter(Boolean)
+                .join('\n');
+        }
+        out.text = text.trim().slice(0, MAX_PAGE_TEXT);
     }
     return out;
 }

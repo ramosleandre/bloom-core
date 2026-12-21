@@ -115,6 +115,8 @@ struct TabRec {
     url: Option<Stored<String>>,
     title: Option<Stored<String>>,
     selection: Option<Stored<String>>,
+    /// The page's main text, only when a capture asked for it. Never kept past that capture.
+    text: Option<Stored<String>>,
     element: Option<Stored<Element>>,
 }
 
@@ -149,13 +151,21 @@ pub struct Engine {
 }
 
 /// What a capture asks for. `want` lists state subtrees: focus, selection, document, clipboard,
-/// pointer, activity, session.
+/// pointer, activity, session. `content` lists deep reads (`03-client-api.md`, `capture`); this
+/// slice knows one, `document`: the document's main text, served in `document.text`.
 #[derive(Clone, Debug)]
 pub struct CaptureRequest {
     pub client: String,
     pub want: Vec<String>,
+    pub content: Vec<String>,
     pub deadline: Duration,
     pub recent_limit: usize,
+}
+
+impl CaptureRequest {
+    fn wants_document_text(&self) -> bool {
+        self.content.iter().any(|k| k == "document")
+    }
 }
 
 impl Default for CaptureRequest {
@@ -163,6 +173,7 @@ impl Default for CaptureRequest {
         CaptureRequest {
             client: "unknown".into(),
             want: ["session", "focus", "selection", "document"].map(String::from).to_vec(),
+            content: Vec::new(),
             deadline: Duration::from_millis(50),
             recent_limit: 30,
         }
@@ -273,6 +284,7 @@ impl Engine {
             "focus.element",
             "selection",
             "document",
+            "document.text",
             "clipboard",
             "pointer",
             "activity",
@@ -589,6 +601,7 @@ impl Engine {
             url: text(t.url.filter(|_| !closed)),
             title: text(t.title.filter(|_| !closed)),
             selection: text(t.selection.filter(|_| !closed && !metadata_only && !secure)),
+            text: text(t.text.filter(|_| !closed && !metadata_only && !secure)),
             element,
         });
     }
@@ -736,6 +749,10 @@ impl Engine {
                 signals.push(s.to_string());
             }
         }
+        // Deep reads happen only when the client names them (invariant 9).
+        if req.wants_document_text() {
+            signals.push("document.text".into());
+        }
 
         // On request: work on a copy and throw it away. Session awareness: refresh the real state.
         let transient = self.cfg.level == Level::OnRequest;
@@ -812,6 +829,10 @@ impl Engine {
 
         let mut snap = work.snapshot(req, timed_out);
         snap.timings_ms = timings;
+        // Content read for this capture is served once, never kept, whatever the level.
+        if let Some(t) = work.tab.as_mut() {
+            t.text = None;
+        }
 
         let entry = AccessEntry {
             at: snap.at.clone(),
@@ -1009,7 +1030,7 @@ impl Engine {
             }
         });
 
-        let document = wants("document").then(|| {
+        let document = (wants("document") || req.wants_document_text()).then(|| {
             let r = |s: Option<&Stored<String>>, name: &str| {
                 if content_excluded {
                     Field::unavailable(Reason::Excluded)
@@ -1019,10 +1040,26 @@ impl Engine {
                     self.field(s, Sensitivity::Personal, self.missing(name, false, timed_out))
                 }
             };
+            let doc_text = tab.and_then(|t| t.text.as_ref());
+            let text = if !req.wants_document_text() {
+                Field::unavailable(Reason::NotRequested)
+            } else if content_excluded || metadata_only || secure {
+                Field::unavailable(Reason::Excluded)
+            } else if doc_text.is_none() && self.provided("document.text") && !timed_out {
+                // The focused application is not a page this slice can read.
+                Field::unavailable(Reason::NotApplicable)
+            } else {
+                self.field(
+                    doc_text,
+                    Sensitivity::Content,
+                    self.missing("document.text", false, timed_out),
+                )
+            };
             Document {
                 url: r(doc_url, "document"),
                 path: r(self.doc_path.as_ref(), "document"),
                 title: r(doc_title, "document"),
+                text,
                 excluded: doc_excluded.or(excluded_by),
             }
         });
@@ -1173,7 +1210,7 @@ fn snapshot_content_bytes(s: &Snapshot) -> u64 {
         n += sel.text.value().map_or(0, String::len);
     }
     if let Some(d) = &s.document {
-        for f in [&d.url, &d.path, &d.title] {
+        for f in [&d.url, &d.path, &d.title, &d.text] {
             n += f.value().map_or(0, String::len);
         }
     }
@@ -1192,7 +1229,12 @@ fn snapshot_redacted(s: &Snapshot) -> bool {
         .and_then(|f| f.window.as_ref())
         .and_then(|w| w.title.known())
         .is_some_and(|o| o.redacted);
-    sel || title
+    let text = s
+        .document
+        .as_ref()
+        .and_then(|d| d.text.known())
+        .is_some_and(|o| o.redacted);
+    sel || title || text
 }
 
 /// A session description for tests and for sources that have not reported one yet.
