@@ -44,6 +44,37 @@ One WebExtension (Manifest V3) for Chromium-family browsers and Firefox. Channel
 - Page content is untrusted data. The content script never evaluates anything received from the
   daemon; requests are a closed set of read kinds.
 
+### Status (21 December 2026): needed, and a prototype exists
+
+**Why it is needed, measured.** With the `linux.atspi` source working (selection read in 14 to
+19 ms in GNOME Text Editor and a terminal, password fields recognised), Firefox still failed: it
+sent no focus event and showed about 22 accessible elements, all browser chrome, none from the page.
+Firefox on Linux only builds its accessibility tree for page content when it detects an assistive
+technology (`org.gnome.desktop.interface toolkit-accessibility` or a running screen reader). Sense
+does not turn that desktop-wide switch on by default (`platform-linux.md`, "`linux.atspi` in detail":
+at most an explicit, opt-in "deep accessibility" setting, not built yet), so by default accessibility
+cannot be the way to read web pages. Chromium and Electron applications (Chrome, VS Code, Discord, Slack) are expected to behave the
+same way; not measured yet. Test: `python3 sense/tests/manual-panel.py`, step 3. With the switch on
+(`--deep-a11y`, the opt-in path), `linux.atspi` does read the Firefox selection (18 ms) and recognises a
+web password field: accessibility remains a valid fallback for users who enable it.
+
+**What already exists.** Branch `proto_bloom` (block D's prototype, December 2026) contains a working
+browser extension for Firefox and Chromium, outside Sense:
+
+| File on `proto_bloom` | What it does | Reuse for `ext.browser` |
+|---|---|---|
+| `shell/browser-extension/background.js`, `manifest.json`, `manifest.firefox.json` | Manifest V3; on a request, checks the browser window is focused, then runs a script in the active tab: the selection, else the main content (`article`, `main`, mail bodies), plus title and URL, capped at 48,000 characters | Keep the focus check and the selection read. Add: `selectionchange` and tab events, the `secure` element descriptor, the provider hint, private windows, and the closed set of read kinds. Main content becomes the `Document` read, served only on request |
+| `src/bloom/surface/scripts/browser_host.py` | Native messaging host: a 0700 per-user directory, one Unix socket per browser process, one request at a time, 2 s deadline, request ids checked | Becomes `sense-nmh`: relay to the Sense daemon socket with the source protocol instead of serving its own socket |
+| `shell/scripts/browser_setup.py` | Registers the native messaging manifest for Firefox, Chromium and Chrome for the current user | The installer table described under **Bridge** above |
+
+Their README documents the install steps (unpacked extension in Chromium; temporary add-on in Firefox,
+which must be reloaded after each browser restart until the add-on is signed).
+
+**Direction (block C, 21 December 2026; to agree with block D):** Sense builds its own extensions,
+as Sense sources that follow this file and the source protocol. The `proto_bloom` extension is a
+reference to learn from, not the base. One extension per browser in the end: agree with block D
+which one Bloom ships before both are installed side by side.
+
 ## `ext.shell`
 
 Hooks for zsh, bash and fish (`precmd`/`preexec` or equivalents), installed by one line in the

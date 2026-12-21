@@ -33,6 +33,12 @@ These show the mechanism works. They are one environment, not a reliability meas
 | Reading another application's clipboard from the extension | Yes, about 1 ms. This makes the copy-based selection read viable on GNOME. |
 | S2 · PRIMARY as the selection channel on GNOME | **No.** No owner by default on GNOME 50; with the setting re-enabled, an owner appeared but the read returned an empty string. Design changed: `platform-linux.md`, `12-acting.md`. |
 
+## Closed by testing in a real GNOME session (21 December 2026)
+
+| Question | Answer |
+|---|---|
+| S8 · Does a GTK 4 application report its focused field over AT-SPI in a normal session? | **Yes.** The headless result was an artifact. Testing by hand with `sense/tests/manual-panel.py` found seven defects in `linux.atspi`, all fixed: descend from a focused container; the GTK 4 `text box` role; password fields recognised by their parent role and by masked text; focus events registered for every application (only the daemon itself was registered, so no event ever arrived and every read fell back to a slow search); the focused element taken from focus events, ignoring windows; the last focused element remembered per application and restored when its window becomes active; embedded objects (U+FFFC) in Firefox hypertext resolved to their text. Final runs, one each: switch off, 4 of 5 steps (GNOME Text Editor selected word and cleared selection, terminal, password dialog; 15 to 21 ms); Firefox fails because it exposes no page content. Switch on (`--deep-a11y`), 6 of 6, Firefox selection and a web password field included (18 to 19 ms, one first read at 527 ms). See `extensions.md`, `ext.browser`, Status. |
+
 ## Open: needs a prototype (the spike)
 
 One week, throwaway code, one page of results in `lab/results/`. Each question has a pass
@@ -45,7 +51,6 @@ criterion and a consequence, so the result changes a decision.
 | S4 | macOS: with `sensed` as a plain executable inside the client's bundle, launched by the client, does one Accessibility grant to the client cover it? In a development build? After an update? | medium-high | Minimal Tauri app + helper calling `AXIsProcessTrusted` and reading the focused element; test `cargo tauri dev`, a signed bundle, and a re-signed update. | Make the helper its own signed agent with its own grant (one extra line in onboarding). |
 | S5 | Does a level-1 `capture` (nothing cached: compositor helper + accessibility + browser extension round trips) fit in 50 ms at p95? | low | Stub sources with the real transports (socket to extension, native messaging to browser, one AT-SPI call); measure 200 captures. | Options, in order: show the menu first and fill slots when the capture lands; keep the *focused element's* descriptor warm at level 1 (metadata only, a small change to the level definition); raise the budget. |
 | S6 | Is matching a browser tab to the OS window by "same application focused + title agrees" reliable? | low-medium | 30 switches across two browser windows and two browsers. | Have the extension report the browser's own window title or geometry; or accept `ambient` quality for `document.url` when the match is weak. |
-| S8 | Does a GTK 4 application report its focused field over AT-SPI (state `focused`, window `active`) in a normal session? In the headless test Shell it does not, so the `linux.atspi` source finds nothing there. | unknown: a headless artifact is likely, not confirmed | In a real GNOME session: run the daemon, focus a GTK text field with text selected (Text Editor), run `sense capture --card`. 30 seconds. | If GTK does not report focus: pass the focused window's process id from the compositor source to the accessibility source and search that application only. |
 | S7 | Does a Tauri/WebKitGTK window moved and raised by the extension on GNOME receive keyboard focus? | medium | With S3. | Menu is pointer-only on GNOME, or drawn by the extension itself (large change; avoid). |
 
 S2b, S3 and S7 need a GNOME machine with real applications; S4 needs the team's Mac; S5 and S6
