@@ -53,7 +53,11 @@ where
 
     loop {
         let msg = match wire::read_frame(&mut browser_in) {
-            Ok(Some(m)) => m,
+            Ok(Some(wire::Frame::Message(m))) => m,
+            Ok(Some(wire::Frame::Skipped(why))) => {
+                eprintln!("sense-nmh: skipped a message from the browser: {why}");
+                continue;
+            }
             Ok(None) => break,
             Err(e) => {
                 eprintln!("sense-nmh: stopping, unreadable message from the browser: {e}");
@@ -148,6 +152,13 @@ mod tests {
     use serde_json::json;
     use std::os::unix::net::UnixListener;
 
+    fn frame(r: &mut UnixStream) -> Value {
+        match wire::read_frame(r).unwrap().unwrap() {
+            wire::Frame::Message(v) => v,
+            other => panic!("{other:?}"),
+        }
+    }
+
     fn read_line(r: &mut BufReader<UnixStream>) -> Value {
         let mut line = String::new();
         r.read_line(&mut line).unwrap();
@@ -184,10 +195,7 @@ mod tests {
                 json!({ "jsonrpc": "2.0", "id": 0, "result": { "accepted": true, "config": { "level": "on_request" } } })
             )
             .unwrap();
-            assert_eq!(
-                wire::read_frame(&mut browser).unwrap().unwrap()["method"],
-                "source.welcome"
-            );
+            assert_eq!(frame(&mut browser)["method"], "source.welcome");
 
             writeln!(
                 to_relay,
@@ -195,11 +203,15 @@ mod tests {
                 json!({ "jsonrpc": "2.0", "method": "source.read", "params": { "request_id": 9, "signals": ["selection"], "deadline_ms": 50 } })
             )
             .unwrap();
-            let read = wire::read_frame(&mut browser).unwrap().unwrap();
+            let read = frame(&mut browser);
             assert_eq!(read["params"]["request_id"], 9);
 
             // Something outside the protocol is dropped; the answer goes through.
             wire::write_frame(&mut browser, &json!({ "method": "capture", "params": {} })).unwrap();
+            // So is a message too large to relay: the bridge reads past it and goes on.
+            let huge = wire::MAX_FROM_BROWSER + 1;
+            browser.write_all(&(huge as u32).to_ne_bytes()).unwrap();
+            browser.write_all(&vec![b' '; huge]).unwrap();
             wire::write_frame(
                 &mut browser,
                 &json!({ "method": "source.result", "params": { "request_id": 9, "patches": [

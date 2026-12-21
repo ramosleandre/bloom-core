@@ -158,10 +158,9 @@ async function readTab(tabId, wantSelection, wantElement, wantText) {
 // self-contained: it is serialized and injected. It returns plain data and never reads the
 // value of a secure field.
 function readFrame(wantSelection, wantElement, wantText) {
-    const MAX_TEXT = 1000000;
-    // The page's main text is capped just above the engine's 64 KiB, so the engine still sees,
-    // and reports, that it was cut.
-    const MAX_PAGE_TEXT = 64 * 1024 + 1;
+    // Texts are capped just above the engine's 64 KiB, so the engine still sees, and reports,
+    // that they were cut, and an answer stays far below what the bridge relays.
+    const MAX_TEXT = 64 * 1024 + 1;
     const MAX_LABEL = 200;
     const SECRET_AUTOCOMPLETE = /\b(current-password|new-password|one-time-code|cc-number|cc-csc|cc-exp(-month|-year)?)\b/;
     const TEXT_INPUTS = new Set(['', 'text', 'search', 'email', 'url', 'tel', 'number']);
@@ -177,15 +176,16 @@ function readFrame(wantSelection, wantElement, wantText) {
     const autocomplete = (el?.getAttribute?.('autocomplete') ?? '').toLowerCase();
     const secure = type === 'password' || SECRET_AUTOCOMPLETE.test(autocomplete);
     const textInput = tag === 'input' && TEXT_INPUTS.has(type);
-    const out = {
-        focused: document.hasFocus(),
-        leaf: tag !== 'iframe' && tag !== 'frame',
-        context,
-        secure,
-    };
+    const leaf = tag !== 'iframe' && tag !== 'frame';
+    const top = globalThis.top === globalThis;
+    const out = {focused: document.hasFocus(), leaf, context, secure};
     if (context) return out;
+    // The selection and the focused element come from one frame only: the one the user is in
+    // (it has the focus and its focused element is not itself a frame), or the top document,
+    // which stands in when no frame says it has the focus. Other frames send nothing of theirs.
+    const mine = leaf && (out.focused || top);
 
-    if (wantElement && el) {
+    if (wantElement && el && mine) {
         let role = 'unknown';
         if (secure) role = 'secure_text_field';
         else if (textInput) role = 'text_field';
@@ -217,7 +217,7 @@ function readFrame(wantSelection, wantElement, wantText) {
         out.element = element;
     }
 
-    if (wantSelection) {
+    if (wantSelection && mine) {
         if (secure) {
             out.selection = null;
         } else if ((textInput || tag === 'textarea') && typeof el.selectionStart === 'number') {
@@ -232,7 +232,7 @@ function readFrame(wantSelection, wantElement, wantText) {
     // one is the open message of a thread), else the article or main region, else the visible
     // paragraphs, headings, list items and code blocks outside navigation, headers and footers.
     // `innerText` is the rendered text: hidden elements and form field values are not in it.
-    if (wantText && !secure && globalThis.top === globalThis) {
+    if (wantText && !secure && top) {
         const shown = (n) => n.getClientRects().length > 0 && (n.innerText ?? '').trim() !== '';
         const mail = [...document.querySelectorAll('[role="main"] .a3s, [role="main"] [role="document"]')]
             .filter(shown).at(-1);
@@ -249,7 +249,7 @@ function readFrame(wantSelection, wantElement, wantText) {
                 .filter(Boolean)
                 .join('\n');
         }
-        out.text = text.trim().slice(0, MAX_PAGE_TEXT);
+        out.text = text.trim().slice(0, MAX_TEXT);
     }
     return out;
 }

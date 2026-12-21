@@ -13,8 +13,9 @@ use sense_schema::protocol::{Patch, ReadResult, SourceHello};
 use sense_schema::Channel;
 use serde_json::{json, Value};
 
-/// Largest message accepted from the browser. Selections are capped by the extension and again
-/// by the engine; anything this large is a bug or an attack.
+/// Largest message accepted from the browser. The extension caps each text near the engine's
+/// 64 KiB, so a normal answer is well under 1 MiB; a larger one is a bug or an attack, and is
+/// skipped (the read it answers times out), not relayed.
 pub const MAX_FROM_BROWSER: usize = 8 * 1024 * 1024;
 /// Largest message a native-messaging host may send to the browser.
 pub const MAX_TO_BROWSER: usize = 1024 * 1024;
@@ -23,9 +24,18 @@ pub const MAX_TO_BROWSER: usize = 1024 * 1024;
 pub const SOURCE_ID: &str = "ext.browser";
 pub const PROVIDES: [&str; 5] = ["browser", "document", "document.text", "selection", "focus.element"];
 
+/// One message read from the browser.
+#[derive(Debug, PartialEq)]
+pub enum Frame {
+    Message(Value),
+    /// A whole frame that cannot be used (too large, or not JSON). It was read to its end, so
+    /// the stream is still in step and the next frame can be read.
+    Skipped(&'static str),
+}
+
 /// Read one message from the browser. `Ok(None)` on a clean end of stream (the browser closed
-/// the port, or exited).
-pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Value>> {
+/// the port, or exited). An error means the stream itself is broken (cut inside a frame).
+pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Frame>> {
     let mut len = [0u8; 4];
     match r.read_exact(&mut len) {
         Ok(()) => {}
@@ -34,14 +44,19 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Value>> {
     }
     let len = u32::from_ne_bytes(len) as usize;
     if len > MAX_FROM_BROWSER {
-        // The stream cannot be resynchronized after this: the caller stops.
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "message too large"));
+        // Never buffered: read past it, and stay in step with the stream.
+        let skipped = io::copy(&mut r.by_ref().take(len as u64), &mut io::sink())?;
+        if skipped < len as u64 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        return Ok(Some(Frame::Skipped("message too large")));
     }
     let mut body = vec![0u8; len];
     r.read_exact(&mut body)?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    Ok(Some(match serde_json::from_slice(&body) {
+        Ok(v) => Frame::Message(v),
+        Err(_) => Frame::Skipped("message is not JSON"),
+    }))
 }
 
 /// Write one message to the browser, and flush it.
@@ -125,23 +140,35 @@ mod tests {
         let len = a.to_string().len() as u32;
         assert_eq!(&bytes[..4], &len.to_ne_bytes());
         let mut r = Cursor::new(bytes);
-        assert_eq!(read_frame(&mut r).unwrap(), Some(a));
-        assert_eq!(read_frame(&mut r).unwrap(), Some(b));
+        assert_eq!(read_frame(&mut r).unwrap(), Some(Frame::Message(a)));
+        assert_eq!(read_frame(&mut r).unwrap(), Some(Frame::Message(b)));
         assert_eq!(read_frame(&mut r).unwrap(), None, "clean end of stream");
     }
 
     #[test]
-    fn a_truncated_or_oversized_or_malformed_frame_is_an_error() {
+    fn a_truncated_frame_is_an_error() {
         let mut bytes = framed(&[json!({ "a": 1 })]);
         bytes.pop();
         assert!(read_frame(&mut Cursor::new(bytes)).is_err());
 
-        let huge = ((MAX_FROM_BROWSER + 1) as u32).to_ne_bytes().to_vec();
-        assert!(read_frame(&mut Cursor::new(huge)).is_err());
+        let mut cut = ((MAX_FROM_BROWSER + 1) as u32).to_ne_bytes().to_vec();
+        cut.extend_from_slice(b"only a few bytes");
+        assert!(read_frame(&mut Cursor::new(cut)).is_err());
+    }
 
-        let mut bad = 3u32.to_ne_bytes().to_vec();
-        bad.extend_from_slice(b"{x}");
-        assert!(read_frame(&mut Cursor::new(bad)).is_err());
+    #[test]
+    fn an_oversized_or_malformed_frame_is_skipped_and_the_next_one_is_read() {
+        let next = json!({ "method": "source.result", "params": { "request_id": 2, "patches": [] } });
+        let mut bytes = ((MAX_FROM_BROWSER + 1) as u32).to_ne_bytes().to_vec();
+        bytes.resize(4 + MAX_FROM_BROWSER + 1, b'x');
+        bytes.extend_from_slice(&3u32.to_ne_bytes());
+        bytes.extend_from_slice(b"{x}");
+        bytes.extend(framed(std::slice::from_ref(&next)));
+        let mut r = Cursor::new(bytes);
+        assert_eq!(read_frame(&mut r).unwrap(), Some(Frame::Skipped("message too large")));
+        assert_eq!(read_frame(&mut r).unwrap(), Some(Frame::Skipped("message is not JSON")));
+        assert_eq!(read_frame(&mut r).unwrap(), Some(Frame::Message(next)));
+        assert_eq!(read_frame(&mut r).unwrap(), None);
     }
 
     #[test]
