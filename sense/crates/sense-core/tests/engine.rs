@@ -436,6 +436,32 @@ fn a_slow_source_is_reported_as_timeout_not_waited_for() {
     );
 }
 
+#[test]
+fn sources_are_read_in_parallel_each_with_the_whole_deadline() {
+    let mut rig = Rig::new(Level::OnRequest);
+    // Each source alone fits in the deadline; one after the other they would not.
+    let mut comp = compositor(vec![window("w1", 10, Some("page"))]);
+    comp.delay = Duration::from_millis(60);
+    let mut a11y = accessibility(vec![selection(SENTENCE, Quality::Exact)]);
+    a11y.delay = Duration::from_millis(60);
+    register(&mut rig, &[&comp, &a11y]);
+    rig.front("org.mozilla.firefox", "page");
+    let req = CaptureRequest {
+        deadline: Duration::from_millis(150),
+        ..CaptureRequest::default()
+    };
+    let started = std::time::Instant::now();
+    let snap = rig.engine.capture(&req, &[&comp, &a11y]);
+    assert!(
+        started.elapsed() < Duration::from_millis(110),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(snap.selection.unwrap().text.value().map(String::as_str), Some(SENTENCE));
+    assert!(snap.focus.unwrap().window.unwrap().title.value().is_some());
+    assert_eq!(snap.timings_ms.len(), 2);
+}
+
 // ── Scenario 9 and level 0 ────────────────────────────────────────────────────────────────
 
 #[test]

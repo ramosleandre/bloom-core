@@ -2,7 +2,7 @@
 //! Normative description: `sense/spec/00-overview.md`, `01-data-model.md`, `03-client-api.md`.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use sense_schema::browser::{Browser, BrowserTab, BrowserWindow, ContextHint, Tab};
@@ -23,9 +23,13 @@ const TIMELINE_MAX: usize = 20_000;
 const LEDGER_MAX: usize = 1_000;
 
 /// One way of observing. Platform sources and extension sources both implement this.
-pub trait Source: Send {
+///
+/// A capture asks every source at the same time, each on its own thread, so one slow source does
+/// not eat the others' share of the deadline.
+pub trait Source: Send + Sync {
     fn hello(&self) -> SourceHello;
-    /// Report current values for these signals. Must return within `deadline`, with what it has.
+    /// Report current values for these signals. Must return within `deadline`, with what it has:
+    /// an answer that arrives later is discarded, but the capture waits for the call to return.
     fn read_current(&self, signals: &[String], deadline: Duration) -> Vec<Patch>;
 }
 
@@ -733,27 +737,56 @@ impl Engine {
         let mut scratch = transient.then(|| self.clone());
         let work: &mut Engine = scratch.as_mut().unwrap_or(self);
 
+        // Every source is asked at once, with the whole deadline. Answers are applied in the
+        // order of `sources`, whatever order they arrive in, so precedence ties stay
+        // deterministic. An answer that misses the deadline is not used: capture never returns
+        // stale-by-deadline data silently.
         let started = Instant::now();
+        let asked: Vec<(usize, SourceHello, Vec<String>)> = sources
+            .iter()
+            .enumerate()
+            .filter_map(|(i, src)| {
+                let hello = src.hello();
+                let asked: Vec<String> = signals.iter().filter(|s| hello.provides.contains(s)).cloned().collect();
+                (!asked.is_empty()).then_some((i, hello, asked))
+            })
+            .collect();
+        let (tx, rx) = mpsc::channel::<(usize, Vec<Patch>, Duration)>();
+        let mut answers: Vec<Option<Vec<Patch>>> = vec![None; sources.len()];
         let mut timings: BTreeMap<SourceId, u32> = BTreeMap::new();
-        let mut timed_out = false;
-        for src in sources {
-            let hello = src.hello();
-            let asked: Vec<String> = signals.iter().filter(|s| hello.provides.contains(s)).cloned().collect();
-            if asked.is_empty() {
+        std::thread::scope(|scope| {
+            for (i, _, signals) in &asked {
+                let (i, src, tx) = (*i, sources[*i], tx.clone());
+                let deadline = req.deadline;
+                scope.spawn(move || {
+                    let t0 = Instant::now();
+                    let patches = src.read_current(signals, deadline);
+                    let _ = tx.send((i, patches, t0.elapsed()));
+                });
+            }
+            let mut waiting = asked.len();
+            while waiting > 0 {
+                let Some(left) = req.deadline.checked_sub(started.elapsed()) else {
+                    break;
+                };
+                let Ok((i, patches, took)) = rx.recv_timeout(left) else {
+                    break;
+                };
+                waiting -= 1;
+                answers[i] = Some(patches);
+                timings.insert(sources[i].hello().id, took.as_millis() as u32);
+            }
+        });
+        drop(tx);
+        // Late answers: their time is reported, their content is not used.
+        for (i, _, took) in rx.try_iter() {
+            timings.insert(sources[i].hello().id, took.as_millis() as u32);
+        }
+        let timed_out = asked.iter().any(|(i, _, _)| answers[*i].is_none());
+        for (i, hello, _) in &asked {
+            let Some(patches) = answers[*i].take() else {
                 continue;
-            }
-            let Some(left) = req.deadline.checked_sub(started.elapsed()) else {
-                timed_out = true;
-                break;
             };
-            let t0 = Instant::now();
-            let patches = src.read_current(&asked, left);
-            timings.insert(hello.id.clone(), t0.elapsed().as_millis() as u32);
-            if started.elapsed() > req.deadline {
-                // Late answers are not used: capture never returns stale-by-deadline data silently.
-                timed_out = true;
-                break;
-            }
             let at = time::rfc3339((work.clock)());
             for patch in patches {
                 work.apply(Observation {
