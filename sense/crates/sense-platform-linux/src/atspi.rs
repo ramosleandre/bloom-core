@@ -20,12 +20,15 @@ use sense_schema::protocol::{Patch, SourceHello};
 use sense_schema::{Channel, Quality, Role};
 use zbus::blocking::connection::Builder;
 use zbus::blocking::Connection;
-use zbus::zvariant::{OwnedObjectPath, Structure, Value};
+use zbus::zvariant::{OwnedObjectPath, OwnedValue, Structure, Value};
 
 const REGISTRY: &str = "org.a11y.atspi.Registry";
 const ROOT: &str = "/org/a11y/atspi/accessible/root";
 const ACCESSIBLE: &str = "org.a11y.atspi.Accessible";
 const TEXT: &str = "org.a11y.atspi.Text";
+const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+/// Characters read from an editable field to tell whether its text is masked.
+const MASK_PROBE_CHARS: i32 = 64;
 const CALL_TIMEOUT: Duration = Duration::from_millis(100);
 /// Upper bound on accessibles visited to find the focused one.
 const NODE_BUDGET: usize = 600;
@@ -102,6 +105,31 @@ impl Atspi {
         self.call(of, ACCESSIBLE, "GetState", &()).unwrap_or_default()
     }
 
+    fn role_name(&self, of: &Ref) -> String {
+        self.call(of, ACCESSIBLE, "GetRoleName", &()).unwrap_or_default()
+    }
+
+    fn parent(&self, of: &Ref) -> Option<Ref> {
+        let value: OwnedValue = self.call(of, PROPERTIES, "Get", &(ACCESSIBLE, "Parent"))?;
+        Ref::try_from(value).ok()
+    }
+
+    /// A password field. GTK 4 gives the focused part of one the role "text box" and puts
+    /// "password text" on its parent, so both are checked, and an editable field whose text is
+    /// all mask characters counts too. The text read for that check never leaves this function.
+    fn is_secure(&self, el: &Ref, raw_role: &str, editable: bool) -> bool {
+        if raw_role == "password text" {
+            return true;
+        }
+        if self.parent(el).is_some_and(|p| self.role_name(&p) == "password text") {
+            return true;
+        }
+        editable
+            && self
+                .call::<_, String>(el, TEXT, "GetText", &(0i32, MASK_PROBE_CHARS))
+                .is_some_and(|text| is_masked(&text))
+    }
+
     /// The focused accessible. The last focus event often names a window or another container
     /// (GTK 4 applications, Firefox), so the search always continues inside it down to the
     /// deepest focused descendant. Without a usable focus event: active windows first, then the
@@ -152,14 +180,14 @@ impl Atspi {
     }
 
     fn describe(&self, el: &Ref, want_selection: bool) -> Vec<Patch> {
-        let raw_role: String = self.call(el, ACCESSIBLE, "GetRoleName", &()).unwrap_or_default();
+        let raw_role = self.role_name(el);
         let states = self.states(el);
         let bit = |b: u32| states.get((b / 32) as usize).is_some_and(|w| w & (1 << (b % 32)) != 0);
-        let secure = raw_role == "password text";
         let editable = bit(STATE_EDITABLE);
         let multiline = bit(STATE_MULTI_LINE);
+        let secure = self.is_secure(el, &raw_role, editable);
         let role = match raw_role.as_str() {
-            "password text" => Role::SecureTextField,
+            _ if secure => Role::SecureTextField,
             "entry" | "text" if !multiline => Role::TextField,
             "text" | "paragraph" if editable => Role::TextArea,
             "terminal" => Role::Terminal,
@@ -202,6 +230,11 @@ impl Atspi {
         }
         patches
     }
+}
+
+/// Text shown as mask characters only, as a password field displays it.
+fn is_masked(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| matches!(c, '\u{25CF}' | '\u{2022}'))
 }
 
 /// The deepest focused descendant of `start`, breadth-first: each time a focused node is found,
@@ -338,6 +371,15 @@ mod tests {
         // 0 window > 1 document (focused) > 2 section > 3 entry (focused)
         let kids: &[&[usize]] = &[&[1], &[2], &[3], &[]];
         assert_eq!(walk(kids, &[1, 3], 100), Some(3));
+    }
+
+    #[test]
+    fn masked_text_is_recognised() {
+        assert!(is_masked("\u{25CF}\u{25CF}\u{25CF}"));
+        assert!(is_masked("\u{2022}\u{2022}"));
+        assert!(!is_masked(""));
+        assert!(!is_masked("\u{25CF}\u{25CF}a"));
+        assert!(!is_masked("hunter2"));
     }
 
     #[test]
