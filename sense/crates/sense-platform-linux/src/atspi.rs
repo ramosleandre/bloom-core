@@ -186,20 +186,7 @@ impl Atspi {
         let editable = bit(STATE_EDITABLE);
         let multiline = bit(STATE_MULTI_LINE);
         let secure = self.is_secure(el, &raw_role, editable);
-        let role = match raw_role.as_str() {
-            _ if secure => Role::SecureTextField,
-            "entry" | "text" if !multiline => Role::TextField,
-            "text" | "paragraph" if editable => Role::TextArea,
-            "terminal" => Role::Terminal,
-            "document web" | "document frame" | "document text" => Role::Document,
-            "push button" | "button" => Role::Button,
-            "link" => Role::Link,
-            "heading" => Role::Heading,
-            "paragraph" => Role::Paragraph,
-            "list item" => Role::ListItem,
-            "table cell" => Role::Cell,
-            _ => Role::Unknown,
-        };
+        let role = map_role(&raw_role, editable, multiline, secure);
         let mut patches = vec![Patch::Element {
             role,
             raw_role,
@@ -229,6 +216,24 @@ impl Atspi {
             }
         }
         patches
+    }
+}
+
+/// The Sense role for an AT-SPI role name. GTK 4 names its text widgets "text box".
+fn map_role(raw_role: &str, editable: bool, multiline: bool, secure: bool) -> Role {
+    match raw_role {
+        _ if secure => Role::SecureTextField,
+        "entry" | "text" | "text box" if !multiline => Role::TextField,
+        "text" | "text box" | "paragraph" if editable => Role::TextArea,
+        "terminal" => Role::Terminal,
+        "document web" | "document frame" | "document text" => Role::Document,
+        "push button" | "button" => Role::Button,
+        "link" => Role::Link,
+        "heading" => Role::Heading,
+        "paragraph" => Role::Paragraph,
+        "list item" => Role::ListItem,
+        "table cell" => Role::Cell,
+        _ => Role::Unknown,
     }
 }
 
@@ -371,6 +376,14 @@ mod tests {
         // 0 window > 1 document (focused) > 2 section > 3 entry (focused)
         let kids: &[&[usize]] = &[&[1], &[2], &[3], &[]];
         assert_eq!(walk(kids, &[1, 3], 100), Some(3));
+    }
+
+    #[test]
+    fn gtk4_text_boxes_are_mapped() {
+        assert_eq!(map_role("text box", true, false, false), Role::TextField);
+        assert_eq!(map_role("text box", true, true, false), Role::TextArea);
+        assert_eq!(map_role("text box", true, false, true), Role::SecureTextField);
+        assert_eq!(map_role("filler", false, false, false), Role::Unknown);
     }
 
     #[test]
