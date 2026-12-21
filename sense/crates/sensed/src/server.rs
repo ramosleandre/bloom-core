@@ -41,13 +41,37 @@ impl Source for Remote {
             Vec::new()
         };
         self.pending.lock().unwrap().remove(&request_id);
+        // A source may only report what it declared, in answers as in notifications.
+        let patches: Vec<Patch> = patches.into_iter().filter(|p| declared(&self.hello, p)).collect();
+        if debug_enabled() {
+            eprintln!(
+                "sensed: {} answered a read with {} patches",
+                self.hello.id,
+                patches.len()
+            );
+        }
         patches
     }
 }
 
+fn declared(hello: &SourceHello, patch: &Patch) -> bool {
+    hello
+        .provides
+        .iter()
+        .any(|p| p == patch.signal() || patch.signal().starts_with(p.as_str()))
+}
+
+/// Debug lines on stderr when `SENSE_DEBUG` is set: source ids and counts, never content.
+fn debug_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("SENSE_DEBUG").is_some())
+}
+
 struct Shared {
     engine: Engine,
-    remotes: BTreeMap<String, Remote>,
+    /// Keyed by source id and connection number: one extension can be connected several times
+    /// (the browser extension, once per running browser).
+    remotes: BTreeMap<(String, u64), Remote>,
     /// In-process platform sources, connected lazily (their service may start after the daemon).
     local: Vec<Arc<dyn Source + Sync>>,
 }
@@ -224,12 +248,19 @@ fn connection(stream: UnixStream, shared: Arc<Mutex<Shared>>) {
                 pending: Arc::new(Mutex::new(HashMap::new())),
                 next_id: Arc::new(AtomicU64::new(1)),
             };
+            static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
+            let key = (hello.id.clone(), CONNECTIONS.fetch_add(1, Ordering::SeqCst));
             let level = {
                 let mut s = shared.lock().unwrap();
-                s.engine.register_source(hello.clone());
-                s.remotes.insert(hello.id.clone(), remote.clone());
+                if !s.remotes.keys().any(|(id, _)| *id == hello.id) {
+                    s.engine.register_source(hello.clone());
+                }
+                s.remotes.insert(key.clone(), remote.clone());
                 s.engine.level()
             };
+            if debug_enabled() {
+                eprintln!("sensed: source {} connected", hello.id);
+            }
             reply(
                 &writer,
                 &id,
@@ -237,8 +268,13 @@ fn connection(stream: UnixStream, shared: Arc<Mutex<Shared>>) {
             );
             source_loop(lines, &shared, &remote);
             let mut s = shared.lock().unwrap();
-            s.remotes.remove(&hello.id);
-            s.engine.unregister_source(&hello.id);
+            s.remotes.remove(&key);
+            if !s.remotes.keys().any(|(id, _)| *id == hello.id) {
+                s.engine.unregister_source(&hello.id);
+            }
+            if debug_enabled() {
+                eprintln!("sensed: source {} disconnected", hello.id);
+            }
         }
         _ => reply(
             &writer,
@@ -265,12 +301,7 @@ fn source_loop(lines: std::io::Lines<BufReader<UnixStream>>, shared: &Arc<Mutex<
                 let at = sense_core::time::rfc3339(sense_core::time::now_ms());
                 for patch in patches {
                     // A source may only report what it declared.
-                    if !remote
-                        .hello
-                        .provides
-                        .iter()
-                        .any(|p| p == patch.signal() || patch.signal().starts_with(p.as_str()))
-                    {
+                    if !declared(&remote.hello, &patch) {
                         continue;
                     }
                     s.engine.apply(Observation {
