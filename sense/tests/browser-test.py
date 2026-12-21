@@ -40,7 +40,10 @@ BIN = os.environ.get("SENSE_BIN", os.path.join(SENSE, "target", "debug"))
 EXT = os.path.join(SENSE, "ext", "browser")
 MARK = "SENSE_BROWSER_TEST_RUN"
 RUN = uuid.uuid4().hex
-DEADLINE_MS = 1000  # generous, for cold starts on slow machines; the timings are printed
+# The deadline Bloom passes for a capture that includes the browser. Firefox's first read of a
+# fresh page varies between about 50 and 100 ms, over the engine's 50 ms default; 150 ms failed
+# one run in two. Raise it with SENSE_TEST_DEADLINE_MS on a slow machine.
+DEADLINE_MS = int(os.environ.get("SENSE_TEST_DEADLINE_MS", "250"))
 
 # ── Fixture pages ───────────────────────────────────────────────────────────────────────────
 

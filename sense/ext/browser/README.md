@@ -36,6 +36,16 @@ text past the capture that asked for it.
 The toolbar button reconnects to the bridge at once (Chrome may stop the service worker while it
 waits between retries).
 
+## Deadline
+
+A capture that includes the browser needs **250 ms**, not the engine's 50 ms default: Firefox's
+first read of a freshly loaded page varies between about 50 and 100 ms (Chrome stays near 20 ms),
+and the answer then travels extension → `sense-nmh` → daemon. At 150 ms the browser test failed
+one Firefox run in two; at 250 ms it passed three in three. Clients that want browser context
+(Bloom's `observe`) pass `deadline_ms: 250`. The extension spends 60% of the deadline on the page and keeps the
+rest for the trip back; when the page is too slow, it reports that the tab is focused but no URL,
+title or text, because it could not read the page's `desktop-context` hint.
+
 ## Trying it
 
 Install (`make -C sense browser-install`, then load the unpacked extension) as described in

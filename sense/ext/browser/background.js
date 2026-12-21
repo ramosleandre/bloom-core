@@ -55,7 +55,9 @@ async function onMessage(message) {
     const {request_id: requestId, signals, deadline_ms: deadlineMs} = message.params ?? {};
     if (!Number.isSafeInteger(requestId) || !Array.isArray(signals)) return;
     const asked = new Set(signals.filter((s) => KNOWN_SIGNALS.has(s)));
-    const budget = Math.max(10, Math.min(Number(deadlineMs) || 50, 5000) - 5);
+    // Keep 40% of the deadline for the trip back (extension → bridge → daemon), so an answer,
+    // even the tab facts alone after a slow page, still arrives before the daemon stops waiting.
+    const budget = Math.max(10, Math.floor(Math.min(Number(deadlineMs) || 50, 5000) * 0.6));
     let patches = [];
     try {
         patches = await read(asked, budget);
