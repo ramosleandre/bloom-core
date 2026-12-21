@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Sense",
+  "version": "0.0.1",
+  "description": "Sense source for the browser: reports the focused tab's address, title, selection and focused field to the local Sense service when it asks. Nothing leaves the computer.",
+  "permissions": ["nativeMessaging", "scripting"],
+  "host_permissions": ["http://*/*", "https://*/*", "file:///*"],
+  "background": {
+    "service_worker": "background.js",
+    "scripts": ["background.js"]
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApYGCC/0cUQI0UVt9ic2cME+01jmQLgcQ4zigVJ8IrBUFAz9TgNIyRcBOZGGhmAWIPTJXcqCKWVdnYNNZ0lLSUDtCdGz4ZJ3l10MDZe3xONPmYloj7RcqjPWcLZkG5FiEUD3TSxZ8uY7FR4hkJwlIpUWdoeUip2O9LG2/S4Jk5ZwCMmXDeNMq4HiAPnIEhGusOn9ZBFWOSpqhnC0oGgZ5QvXT8fyxrpXa+u9txlAu2IDZBJyaaKfw/C4E/H8/V6mgX5x2vF2F2r3CP4/CD1QNH5SGcaIyyXVt9eG/mPs+/0+zeOOU4PxYXG0mXYjdowpesDhnua/z4tQOUFwNavXozwIDAQAB",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "sense-browser@bloom.local",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}
