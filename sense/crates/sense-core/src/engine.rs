@@ -928,7 +928,7 @@ impl Engine {
                 excluded: excluded_by,
                 via: w.via.clone(),
             }),
-            element: if excluded_by.is_some() {
+            element: if excluded_by.is_some() || hint.is_some() {
                 Field::unavailable(Reason::Excluded)
             } else {
                 self.field(

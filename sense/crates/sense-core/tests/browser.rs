@@ -240,6 +240,7 @@ fn the_provider_hint_is_obeyed_again_in_the_core() {
         !json.contains(PICKED) && !json.contains(URL) && !json.contains("seen through"),
         "{json}"
     );
+    assert_eq!(snap.focus.as_ref().unwrap().element.reason(), Some(Reason::Excluded));
     let doc = snap.document.unwrap();
     assert_eq!(doc.excluded, Some(ExcludedBy::ProviderHint));
     assert_eq!(doc.url.reason(), Some(Reason::Excluded));
@@ -254,6 +255,7 @@ fn the_provider_hint_is_obeyed_again_in_the_core() {
     let json = serde_json::to_string(&snap).unwrap();
     assert!(!json.contains(PICKED) && !json.contains("seen through"), "{json}");
     assert_eq!(snap.document.unwrap().url.value().map(String::as_str), Some(URL));
+    assert_eq!(snap.focus.unwrap().element.reason(), Some(Reason::Excluded));
     assert_eq!(snap.selection.unwrap().text.reason(), Some(Reason::Excluded));
 }
 
