@@ -77,9 +77,10 @@ documents and custom titlebars can therefore require explicit text.
 The source is frozen for the run and shown in an expandable context preview. Missing capture
 opens a text input clarification. Explicit text or a local .txt/.md/.pdf path is available
 from the context panel. PDF import covers the first 20 pages, up to 48,000 characters; scanned
-PDFs require future OCR support. The model sees a conservative first-4,000-UTF-8-byte context;
-the UI discloses truncation. Notes preserve the full captured text. Whole-document synthesis
-and chunking remain future work.
+PDFs require future OCR support. The model sees a conservative 4,000-UTF-8-byte context: the
+start of the text, plus the app, title and URL, which always keep at least a tenth of it so that
+a long email is still recognized as an email. The UI discloses truncation. Notes preserve the
+full captured text. Whole-document synthesis and chunking remain future work.
 
 A missing-context question remains attached to its original action. Switching from an
 unsupported application to Firefox does not replace that pending request: the shortcut

@@ -105,10 +105,10 @@ async def live(bridge: ShellBridge, interface: Interface) -> RunState:
                 "observation": obs,
                 "context_source": source,
                 "context_warning": (
-                    "Model input is limited to the first 4,000 UTF-8 bytes. "
+                    "Model input is limited to 4,000 UTF-8 bytes, up to 400 for the app, title and URL. "
                     "Saving a note preserves the captured text."
                 )
-                if len((obs.selected_text or "").encode()) > 4000
+                if len((obs.selected_text or "").encode()) > 3600
                 else None,
             }
         )

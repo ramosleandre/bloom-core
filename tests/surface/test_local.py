@@ -58,7 +58,7 @@ async def test_context_is_local_untrusted_and_within_budget() -> None:
     assert bundle.max_sensitivity is Sensitivity.LOCAL_ONLY and bundle.has_untrusted
     assert sum(f.cost_tokens for f in bundle.fragments) <= 100
     assert "device.selection" in bundle.dropped
-    assert bundle.fragments[0].content == "é" * 50
+    assert bundle.fragments[0].content == "é" * 46  # the app name, "firefox", keeps its 7 bytes
 
 
 @pytest.mark.parametrize("verdict", ["approve", "reject"])

@@ -71,7 +71,8 @@ real model. Pie/styles and native implementation were not changed. Details:
    user passages and agree acceptable results before training/model changes.
 2. **P1 — reading/long documents.** Reading modes use selected excerpts, not fluent synthesis.
    The renderer prioritizes the first sentence and explicit conclusion/uncertainty markers,
-   sometimes overriding useful model choices. Generation sees the first 4,000 UTF-8 bytes;
+   sometimes overriding useful model choices. Generation sees at most 4,000 UTF-8 bytes (the
+   start of the text, plus the app, title and URL);
    capture/import is limited to 48,000 characters and PDF to 20 pages. Chunking/OCR remain open.
 3. **P1 — broader validation.** Signed-in Gmail/Outlook layouts, other sites, longer histories,
    longer memory soak runs and mixed-DPI/multiple monitors need further testing. GNOME
