@@ -18,18 +18,23 @@ because the indicator the specification requires is not written yet.
 
 | Piece | State |
 |---|---|
-| `sense-schema` | Types for the minimum slice, JSON Schema emitted to `schema/` with a drift test |
+| `sense-schema` | Types for the minimum slice and the browser subtree, JSON Schema emitted to `schema/` with a drift test |
 | `sense-core` | Privacy filter (levels, sanitizing, secret redaction), reducer with precedence, focus tracking that ignores a client's own windows, exclusions, capture with a deadline, access ledger, the `card` rendering. No OS code |
 | `sensed` | User-only Unix socket; client API (`capabilities.get`, `capture`, `privacy.*`, `access.log`, `timeline.query`); source protocol for extensions |
 | `sense` (CLI) | `caps`, `capture [--card]`, `level`, `log`, `timeline` |
 | `sense-platform-linux` | The `linux.atspi` source: focused element and exact selection over the accessibility bus, tracking focus through events, never reading password fields. Builds, connects and takes part in captures; **not yet proven end to end** (open question S8) |
 | `ext/gnome-shell` | The `linux.gnome` source: application, window, title on request, pointer, clipboard kinds. Connects out; exports nothing |
-| Tests | 31 unit and scenario tests without a desktop; an end-to-end test in an isolated headless GNOME Shell |
+| `ext/browser`, `sense-nmh` | The `ext.browser` source for Firefox and Chromium-family browsers: on request, the focused tab's URL, title, exact selection and focused element; private windows, the `desktop-context` hint and secure fields honoured. `sense-nmh` is its native-messaging bridge to the socket; `make -C sense browser-install` registers it. Checked end to end in Firefox and Chrome (`spec/extensions.md`, `ext.browser`, Status) |
+| Tests | 57 unit and scenario tests without a desktop; an end-to-end test in an isolated headless GNOME Shell |
 
 Not written yet: scopes, tokens and peer-credential checks; the indicator; per-application
-approval; deep content reads; the acting service; every source other than `linux.gnome` and `linux.atspi`;
-Windows transport. The optional state subtrees (browser, editor, terminal, media, calendar) are
-not in the schema yet.
+approval; deep content reads; the acting service; every source other than `linux.gnome`,
+`linux.atspi` and `ext.browser`; Windows transport. The optional state subtrees other than
+`browser` (editor, terminal, media, calendar) are not in the schema yet.
+
+No authentication yet: any process of the user can connect to the socket, as a client or as a
+source (`ext.browser` included). The socket is the user's only (mode 0600 in a 0700 directory);
+the install-time token of `04-privacy-security.md` is not implemented in the daemon or the bridge.
 
 ```
 make -C sense check     # format, lints, tests, macOS and Windows type-check
