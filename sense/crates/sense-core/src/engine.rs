@@ -318,7 +318,7 @@ impl Engine {
             return;
         };
         let now = (self.clock)();
-        let (via, channel) = (obs.via.clone(), obs.channel);
+        let (via, channel, on_request) = (obs.via.clone(), obs.channel, obs.on_request);
         match obs.patch {
             Patch::AppSeen { pid, raw_id, name } => {
                 let id = format!("a:{}", self.next_id + 1);
@@ -488,7 +488,7 @@ impl Engine {
                 put(&mut t, "document_title", title, self);
                 (self.doc_url, self.doc_path, self.doc_title) = (u, p, t);
             }
-            Patch::BrowserTab(t) => self.browser_tab(t, &via, channel, now),
+            Patch::BrowserTab(t) => self.browser_tab(t, &via, channel, now, on_request),
             Patch::Pointer { x, y } => {
                 if self.accepts("pointer", self.pointer.as_ref(), channel, &via, now) {
                     self.pointer = Some(Stored::exact(Pointer { x, y }, &via, channel, now));
@@ -541,10 +541,15 @@ impl Engine {
 
     /// Store what the browser reports about its focused tab. Correlation with the focused OS
     /// window happens when a snapshot is built, once every source has answered.
-    fn browser_tab(&mut self, t: BrowserTab, via: &str, channel: Channel, now: u64) {
+    fn browser_tab(&mut self, t: BrowserTab, via: &str, channel: Channel, now: u64, on_request: bool) {
         if !t.focused {
-            // Not the window the user is in. Several browsers can answer the same read, so this
-            // says nothing about the others' tabs.
+            // Not the window the user is in. Several browsers can answer the same read, so an
+            // answer to a read says nothing about the others' tabs (the capture cleared the tab
+            // before asking). A browser that reports on its own that it lost the focus (the
+            // ambient level) makes the tab it reported before stale: it is dropped.
+            if !on_request {
+                self.tab = None;
+            }
             return;
         }
         // The opt-outs again, whatever the extension did: private window and `none` hint keep
@@ -751,6 +756,12 @@ impl Engine {
                 (!asked.is_empty()).then_some((i, hello, asked))
             })
             .collect();
+        // The browser's tab is what the browsers say in this read. Outside the on-request level
+        // the state outlives captures: a browser that now answers nothing (it lost the focus,
+        // or missed the deadline) must not leave its previous tab behind.
+        if asked.iter().any(|(_, h, _)| h.provides.iter().any(|p| p == "browser")) {
+            work.tab = None;
+        }
         let (tx, rx) = mpsc::channel::<(usize, Vec<Patch>, Duration)>();
         let mut answers: Vec<Option<Vec<Patch>>> = vec![None; sources.len()];
         let mut timings: BTreeMap<SourceId, u32> = BTreeMap::new();

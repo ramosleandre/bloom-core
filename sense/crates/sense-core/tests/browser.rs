@@ -308,6 +308,46 @@ fn ambient_browser_reports_are_dropped_at_the_on_request_level() {
 }
 
 #[test]
+fn outside_the_on_request_level_a_browser_that_lost_the_focus_leaves_no_stale_tab() {
+    let req = CaptureRequest {
+        want: ["document", "browser"].map(String::from).to_vec(),
+        ..CaptureRequest::default()
+    };
+    let url_of = |snap: &Snapshot| snap.document.as_ref().unwrap().url.value().cloned();
+
+    // A capture finds the tab; the next one, after the user left the browser, gets no answer.
+    let mut e = engine(Level::SessionAwareness);
+    let ext = browser(tab());
+    e.register_source(ext.hello());
+    assert_eq!(url_of(&e.capture(&req, &[&ext])).as_deref(), Some(URL));
+    let silent = Fake {
+        answers: vec![],
+        ..browser(tab())
+    };
+    let snap = e.capture(&req, &[&silent]);
+    assert_eq!(url_of(&snap), None);
+    assert!(snap.browser.unwrap().windows.is_empty());
+
+    // The browser itself reports, ambiently, that its window lost the focus.
+    let mut e = engine(Level::SessionAwareness);
+    e.register_source(ext.hello());
+    assert_eq!(url_of(&e.capture(&req, &[&ext])).as_deref(), Some(URL));
+    e.apply(Observation {
+        via: "ext.browser".into(),
+        channel: Channel::AppExtension,
+        at: "t".into(),
+        patch: Patch::BrowserTab(BrowserTab {
+            focused: false,
+            ..tab()
+        }),
+        on_request: false,
+    });
+    let snap = e.capture(&req, &[]);
+    assert_eq!(url_of(&snap), None);
+    assert!(snap.browser.unwrap().windows.is_empty());
+}
+
+#[test]
 fn the_browser_tab_patch_has_a_stable_wire_shape() {
     let json = serde_json::to_value(Patch::BrowserTab(BrowserTab {
         context: Some(ContextHint::MetadataOnly),
