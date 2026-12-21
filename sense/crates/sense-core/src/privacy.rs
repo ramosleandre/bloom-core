@@ -46,6 +46,7 @@ pub fn gate(mut obs: Observation, level: Level, locked: bool) -> Option<Observat
                     }
                 }
                 Patch::Clipboard { text, .. } => *text = None,
+                Patch::BrowserTab(t) => t.selection = None,
                 _ => {}
             }
             Some(obs)

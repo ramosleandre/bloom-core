@@ -139,6 +139,60 @@
         }
       }
     },
+    "Browser": {
+      "description": "`state.browser`: present when a browser source is connected and the caller asked for it. In this slice it holds at most the focused window and its active tab.",
+      "type": "object",
+      "required": [
+        "windows"
+      ],
+      "properties": {
+        "active_tab": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BrowserWindow"
+          }
+        }
+      }
+    },
+    "BrowserWindow": {
+      "type": "object",
+      "required": [
+        "focused",
+        "id",
+        "private",
+        "tabs"
+      ],
+      "properties": {
+        "focused": {
+          "type": "boolean"
+        },
+        "id": {
+          "type": "string"
+        },
+        "os_window": {
+          "description": "The OS window the engine attached this browser window to, when it could.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "tabs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Tab"
+          }
+        }
+      }
+    },
     "Capabilities": {
       "type": "object",
       "required": [
@@ -236,6 +290,25 @@
           "$ref": "#/definitions/Field_for_String"
         }
       }
+    },
+    "ContextHint": {
+      "description": "The `desktop-context` provider hint a page carries (`<meta name=\"desktop-context\" content=\"none|metadata\">`, `08-open-protocol.md`).",
+      "oneOf": [
+        {
+          "description": "`none`: the page asks not to be read at all: no URL, no title, no content.",
+          "type": "string",
+          "enum": [
+            "none"
+          ]
+        },
+        {
+          "description": "`metadata`: URL and title only, no content.",
+          "type": "string",
+          "enum": [
+            "metadata"
+          ]
+        }
+      ]
     },
     "Document": {
       "type": "object",
@@ -1228,6 +1301,85 @@
               ]
             }
           }
+        },
+        {
+          "description": "The active tab of the focused browser window, from a browser extension.",
+          "type": "object",
+          "required": [
+            "focused",
+            "tab",
+            "type",
+            "window"
+          ],
+          "properties": {
+            "audible": {
+              "default": false,
+              "type": "boolean"
+            },
+            "context": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ContextHint"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "element": {
+              "description": "The focused element in the page. Secure fields are described, never read.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Element"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "focused": {
+              "description": "The browser says this window has the input focus.",
+              "type": "boolean"
+            },
+            "private": {
+              "description": "Private-browsing (incognito) window.",
+              "default": false,
+              "type": "boolean"
+            },
+            "selection": {
+              "description": "The exact selection in the page. `Some(\"\")` means \"nothing selected\"; absent means not read.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tab": {
+              "type": "string"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "browser_tab"
+              ]
+            },
+            "url": {
+              "description": "Absent for private windows, pages with the `none` hint, and pages that are not `http`, `https` or `file`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "window": {
+              "description": "The browser's own window id, as a string. Unrelated to OS window ids.",
+              "type": "string"
+            }
+          }
         }
       ]
     },
@@ -1436,6 +1588,16 @@
         "at": {
           "type": "string"
         },
+        "browser": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Browser"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "clipboard": {
           "anyOf": [
             {
@@ -1566,6 +1728,43 @@
         },
         "state": {
           "type": "string"
+        }
+      }
+    },
+    "Tab": {
+      "type": "object",
+      "required": [
+        "active",
+        "audible",
+        "id",
+        "title",
+        "url"
+      ],
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "audible": {
+          "type": "boolean"
+        },
+        "excluded": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ExcludedBy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "$ref": "#/definitions/Field_for_String"
+        },
+        "url": {
+          "$ref": "#/definitions/Field_for_String"
         }
       }
     },

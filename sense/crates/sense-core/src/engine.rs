@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use sense_schema::browser::{Browser, BrowserTab, BrowserWindow, ContextHint, Tab};
 use sense_schema::protocol::{Observation, Patch, SourceHello};
 use sense_schema::{
     AccessEntry, Activity, App, Capabilities, Category, Channel, ClipKind, Clipboard, Document, Element, Event,
@@ -99,6 +100,20 @@ struct ClipRec {
     concealed: bool,
 }
 
+/// The active tab of the focused browser window, as the browser extension reported it.
+#[derive(Clone, Debug)]
+struct TabRec {
+    window: String,
+    tab: String,
+    private: bool,
+    context: Option<ContextHint>,
+    audible: bool,
+    url: Option<Stored<String>>,
+    title: Option<Stored<String>>,
+    selection: Option<Stored<String>>,
+    element: Option<Stored<Element>>,
+}
+
 #[derive(Clone)]
 pub struct Engine {
     cfg: Config,
@@ -119,6 +134,7 @@ pub struct Engine {
     doc_path: Option<Stored<String>>,
     doc_title: Option<Stored<String>>,
     doc_no_context: bool,
+    tab: Option<TabRec>,
     pointer: Option<Stored<Pointer>>,
     idle_ms: Option<Stored<u64>>,
     locked: Option<Stored<bool>>,
@@ -174,6 +190,7 @@ impl Engine {
             doc_path: None,
             doc_title: None,
             doc_no_context: false,
+            tab: None,
             pointer: None,
             idle_ms: None,
             locked: None,
@@ -255,6 +272,7 @@ impl Engine {
             "clipboard",
             "pointer",
             "activity",
+            "browser",
         ] {
             let via: Vec<SourceId> = self
                 .sources
@@ -466,6 +484,7 @@ impl Engine {
                 put(&mut t, "document_title", title, self);
                 (self.doc_url, self.doc_path, self.doc_title) = (u, p, t);
             }
+            Patch::BrowserTab(t) => self.browser_tab(t, &via, channel, now),
             Patch::Pointer { x, y } => {
                 if self.accepts("pointer", self.pointer.as_ref(), channel, &via, now) {
                     self.pointer = Some(Stored::exact(Pointer { x, y }, &via, channel, now));
@@ -516,6 +535,88 @@ impl Engine {
         self.event(via, "focus.changed", serde_json::json!({ "to_category": category }));
     }
 
+    /// Store what the browser reports about its focused tab. Correlation with the focused OS
+    /// window happens when a snapshot is built, once every source has answered.
+    fn browser_tab(&mut self, t: BrowserTab, via: &str, channel: Channel, now: u64) {
+        if !t.focused {
+            // Not the window the user is in. Several browsers can answer the same read, so this
+            // says nothing about the others' tabs.
+            return;
+        }
+        // The opt-outs again, whatever the extension did: private window and `none` hint keep
+        // nothing but the fact; `metadata` keeps URL and title; a secure field keeps no selection.
+        let closed = t.private || t.context == Some(ContextHint::NoContext);
+        let metadata_only = t.context == Some(ContextHint::MetadataOnly);
+        let secure = t.element.as_ref().is_some_and(|e| e.secure);
+        let (cap, red) = (self.cfg.text_cap, self.cfg.redaction);
+        let text = |v: Option<String>| {
+            v.map(|v| {
+                let c = privacy::clean(&v, red, cap);
+                Stored {
+                    value: c.text,
+                    via: via.into(),
+                    channel,
+                    at_ms: now,
+                    quality: Quality::Exact,
+                    redacted: c.redacted,
+                    truncated: c.truncated,
+                }
+            })
+        };
+        let element = t.element.filter(|_| !closed && !metadata_only).map(|mut e| {
+            e.label = e.label.map(|l| privacy::clean(&l, red, cap).text);
+            if e.secure {
+                e.value_len = None;
+                e.caret = None;
+            }
+            Stored::exact(e, via, channel, now)
+        });
+        self.tab = Some(TabRec {
+            window: t.window,
+            tab: t.tab,
+            private: t.private,
+            context: t.context,
+            audible: t.audible,
+            url: text(t.url.filter(|_| !closed)),
+            title: text(t.title.filter(|_| !closed)),
+            selection: text(t.selection.filter(|_| !closed && !metadata_only && !secure)),
+            element,
+        });
+    }
+
+    /// The browser's tab belongs to the focused OS window when nothing contradicts it: the
+    /// focused application is a browser, and its window title contains the tab title.
+    /// With no window-level source at all, there is nothing to contradict it.
+    fn attached_tab(&self, app: Option<&AppRec>, win: Option<&WinRec>) -> Option<&TabRec> {
+        let tab = self.tab.as_ref()?;
+        if let Some(a) = app {
+            if self.classify(&a.raw_id).1 != Category::Browser {
+                return None;
+            }
+        } else if self.focus.is_some() {
+            return None;
+        }
+        let window_title = win.and_then(|w| w.title.as_ref()).map(|t| t.value.as_str());
+        let tab_title = tab.title.as_ref().map(|t| t.value.as_str()).filter(|t| !t.is_empty());
+        match (window_title, tab_title) {
+            (Some(w), Some(t)) if !w.contains(t) => None,
+            _ => Some(tab),
+        }
+    }
+
+    /// Of two values for one field, the one the precedence table ranks higher.
+    fn better<'a, T>(
+        &self,
+        field: &str,
+        current: Option<&'a Stored<T>>,
+        candidate: Option<&'a Stored<T>>,
+    ) -> Option<&'a Stored<T>> {
+        match (current, candidate) {
+            (Some(c), Some(n)) if self.rank(field, n.channel) > self.rank(field, c.channel) => Some(c),
+            (c, n) => n.or(c),
+        }
+    }
+
     /// What belongs to the focused target must not survive a change of target.
     fn forget_content(&mut self) {
         self.element = None;
@@ -525,6 +626,7 @@ impl Engine {
         self.doc_path = None;
         self.doc_title = None;
         self.doc_no_context = false;
+        self.tab = None;
     }
 
     fn rank(&self, field: &str, channel: Channel) -> usize {
@@ -620,7 +722,7 @@ impl Engine {
         if wants("focus") {
             signals.extend(["windows", "focus.element"].map(String::from));
         }
-        for s in ["selection", "document", "clipboard", "pointer"] {
+        for s in ["selection", "document", "clipboard", "pointer", "browser"] {
             if wants(s) {
                 signals.push(s.to_string());
             }
@@ -705,6 +807,7 @@ impl Engine {
             clipboard: None,
             document: None,
             pointer: None,
+            browser: None,
             recent: Field::unavailable(Reason::Level),
             timings_ms: BTreeMap::new(),
             target: None,
@@ -747,10 +850,32 @@ impl Engine {
         let wants = |s: &str| req.want.iter().any(|w| w == s);
         let win = self.focus.as_ref().and_then(|f| self.windows.get(&f.value));
         let app = win.and_then(|w| self.apps.get(&w.pid));
-        let excluded_by = self.exclusion(app, win);
-        let secure = self.element.as_ref().is_some_and(|e| e.value.secure);
-        let doc_excluded = self.doc_no_context.then_some(ExcludedBy::ProviderHint);
+        let tab = self.attached_tab(app, win);
+        let tab_private = tab.is_some_and(|t| t.private);
+        let excluded_by = self
+            .exclusion(app, win)
+            .or(tab_private.then_some(ExcludedBy::PrivateWindow));
+        let element = self.better("element", self.element.as_ref(), tab.and_then(|t| t.element.as_ref()));
+        let secure = element.is_some_and(|e| e.value.secure);
+        let hint = tab.and_then(|t| t.context);
+        let doc_excluded =
+            (self.doc_no_context || hint == Some(ContextHint::NoContext)).then_some(ExcludedBy::ProviderHint);
         let content_excluded = excluded_by.is_some() || doc_excluded.is_some();
+        // The `metadata` hint: URL and title, but no content from any channel.
+        let metadata_only = hint == Some(ContextHint::MetadataOnly);
+        let tab_selection = tab.and_then(|t| t.selection.as_ref());
+        let selection_text = self.better("selection", self.selection_text.as_ref(), tab_selection);
+        let tab_len = tab_selection.map(|s| s.map(|v| v.chars().count() as u32));
+        let selection_len = match (selection_text, tab_selection) {
+            (Some(a), Some(b)) if std::ptr::eq(a, b) => tab_len.as_ref(),
+            _ => self.selection_len.as_ref(),
+        };
+        let doc_url = self.better("document_url", self.doc_url.as_ref(), tab.and_then(|t| t.url.as_ref()));
+        let doc_title = self.better(
+            "document_title",
+            self.doc_title.as_ref(),
+            tab.and_then(|t| t.title.as_ref()),
+        );
 
         let focus = wants("focus").then(|| FocusView {
             app: app.map(|a| {
@@ -807,7 +932,7 @@ impl Engine {
                 Field::unavailable(Reason::Excluded)
             } else {
                 self.field(
-                    self.element.as_ref(),
+                    element,
                     Sensitivity::Personal,
                     self.missing("focus.element", false, timed_out),
                 )
@@ -816,13 +941,13 @@ impl Engine {
         });
 
         let selection = wants("selection").then(|| {
-            let blocked = content_excluded || secure;
+            let blocked = content_excluded || secure || metadata_only;
             Selection {
                 text: if blocked {
                     Field::unavailable(Reason::Excluded)
                 } else {
                     self.field(
-                        self.selection_text.as_ref(),
+                        selection_text,
                         Sensitivity::Content,
                         self.missing("selection", false, timed_out),
                     )
@@ -831,7 +956,7 @@ impl Engine {
                     Field::unavailable(Reason::Excluded)
                 } else {
                     self.field(
-                        self.selection_len.as_ref(),
+                        selection_len,
                         Sensitivity::System,
                         self.missing("selection", false, timed_out),
                     )
@@ -851,9 +976,9 @@ impl Engine {
                 }
             };
             Document {
-                url: r(self.doc_url.as_ref(), "document"),
+                url: r(doc_url, "document"),
                 path: r(self.doc_path.as_ref(), "document"),
-                title: r(self.doc_title.as_ref(), "document"),
+                title: r(doc_title, "document"),
                 excluded: doc_excluded.or(excluded_by),
             }
         });
@@ -872,6 +997,41 @@ impl Engine {
                 text: Field::unavailable(Reason::NotRequested),
                 concealed: c.is_some_and(|s| s.value.concealed),
                 changed_at: c.map(|s| time::rfc3339(s.at_ms)),
+            }
+        });
+
+        // Only the tab attached to the focused window is served ("focused application only").
+        let browser = (wants("browser") && self.provided("browser")).then(|| {
+            let windows: Vec<BrowserWindow> = tab
+                .map(|t| {
+                    let excluded = excluded_by.or(doc_excluded);
+                    let personal = |s: Option<&Stored<String>>| {
+                        if excluded.is_some() {
+                            Field::unavailable(Reason::Excluded)
+                        } else {
+                            self.field(s, Sensitivity::Personal, Reason::NotApplicable)
+                        }
+                    };
+                    BrowserWindow {
+                        id: t.window.clone(),
+                        os_window: win.map(|w| w.id.clone()),
+                        focused: true,
+                        private: t.private,
+                        tabs: vec![Tab {
+                            id: t.tab.clone(),
+                            url: personal(t.url.as_ref()),
+                            title: personal(t.title.as_ref()),
+                            active: true,
+                            audible: t.audible,
+                            excluded,
+                        }],
+                    }
+                })
+                .into_iter()
+                .collect();
+            Browser {
+                active_tab: tab.map(|t| t.tab.clone()),
+                windows,
             }
         });
 
@@ -927,6 +1087,7 @@ impl Engine {
                     self.missing("pointer", false, timed_out),
                 )
             }),
+            browser,
             recent,
             timings_ms: BTreeMap::new(),
             target: win.map(|w| format!("t:{}", w.id)),

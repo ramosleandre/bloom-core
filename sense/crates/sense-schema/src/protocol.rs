@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use crate::browser::BrowserTab;
 use crate::{Channel, ClipKind, Quality, Role, Signal, SourceId, Timestamp};
 
 /// A fact reported by a source, in OS terms. Sources do not interpret, rank or normalize.
@@ -92,6 +93,8 @@ pub enum Patch {
         #[serde(default)]
         locked: Option<bool>,
     },
+    /// The active tab of the focused browser window, from a browser extension.
+    BrowserTab(BrowserTab),
 }
 
 impl Patch {
@@ -107,6 +110,7 @@ impl Patch {
             Patch::Document { .. } => "document",
             Patch::Pointer { .. } => "pointer",
             Patch::Activity { .. } => "activity",
+            Patch::BrowserTab(_) => "browser",
         }
     }
 }

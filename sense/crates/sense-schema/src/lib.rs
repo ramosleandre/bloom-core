@@ -4,14 +4,16 @@
 //! This crate holds types only: no logic beyond small constructors, no OS code.
 //!
 //! Implemented so far: the subtrees of the minimum slice (session, activity, apps, windows,
-//! focus, selection, clipboard, document, pointer). The optional subtrees (browser, editor,
-//! terminal, media, calendar, notifications) are not defined yet.
+//! focus, selection, clipboard, document, pointer) and the browser subtree (module [`browser`]).
+//! The other optional subtrees (editor, terminal, media, calendar, notifications) are not
+//! defined yet.
 
 use std::collections::BTreeMap;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+pub mod browser;
 pub mod protocol;
 
 pub type SourceId = String;
@@ -352,6 +354,8 @@ pub struct Snapshot {
     pub document: Option<Document>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pointer: Option<Field<Pointer>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser: Option<browser::Browser>,
     pub recent: Field<Vec<Event>>,
     pub timings_ms: BTreeMap<SourceId, u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
