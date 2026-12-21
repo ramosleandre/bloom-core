@@ -137,17 +137,38 @@ impl Atspi {
     fn focused(&self, deadline: Instant) -> Option<Ref> {
         let mut budget = NODE_BUDGET;
         let search = |start: &Ref, budget: &mut usize| {
-            deepest_focus(
+            let (before, started) = (*budget, Instant::now());
+            let found = deepest_focus(
                 start,
                 |n| self.children(n),
                 |n| self.has_state(n, STATE_FOCUSED),
                 budget,
                 deadline,
-            )
+            );
+            if debug_enabled() {
+                eprintln!(
+                    "sense atspi: search from {:?} visited {} nodes in {} ms, found {:?}",
+                    self.role_name(start),
+                    before - *budget,
+                    started.elapsed().as_millis(),
+                    found.as_ref().map(|f| self.role_name(f)),
+                );
+            }
+            found
         };
         // The usual case: the element named by the last focus event, if it or its window still
         // holds the focus.
         let remembered = self.last_focused.lock().unwrap().clone();
+        if debug_enabled() {
+            match &remembered {
+                Some(el) => eprintln!(
+                    "sense atspi: last focus event pointed to {:?} (still focused: {})",
+                    self.role_name(el),
+                    self.has_state(el, STATE_FOCUSED),
+                ),
+                None => eprintln!("sense atspi: no focus event seen yet"),
+            }
+        }
         if let Some(el) = remembered {
             if self.has_state(&el, STATE_FOCUSED) {
                 return Some(search(&el, &mut budget).unwrap_or(el));
@@ -217,6 +238,13 @@ impl Atspi {
         }
         patches
     }
+}
+
+/// Debug lines on stderr when `SENSE_DEBUG` is set. They name element types and counts, never
+/// any text content.
+fn debug_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("SENSE_DEBUG").is_some())
 }
 
 /// The Sense role for an AT-SPI role name. GTK 4 names its text widgets "text box".
