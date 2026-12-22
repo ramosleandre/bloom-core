@@ -32,6 +32,7 @@ from bloom.core.contracts import (
     ActionPlan,
     ApprovalRequest,
     ApprovalResponse,
+    Candidate,
     ContextBundle,
     Interface,
     MenuChoice,
@@ -88,6 +89,24 @@ def memory_panel(memory: Memory) -> Callable[[MemoryCommand | None], MemoryView]
             return MemoryView(warning=f"The memory cannot be read. Close Bloom, then delete {memory.path}.")
 
     return apply
+
+
+def habit_first(plan: ActionPlan, actions: list[ActionDescriptor], usual: str) -> ActionPlan:
+    """The user's usual action first, in the same number of suggestions. Never adds a new action.
+
+    Block B only reports the habit; choosing the order is not its job, so it is applied here.
+    """
+    known = next((a for a in actions if a.id == usual), None)
+    if known is None or not plan.candidates or plan.candidates[0].action_id == known.id:
+        return plan
+    first = Candidate(action_id=known.id, label=known.label, prob=plan.candidates[0].prob)
+    others = [c for c in plan.candidates if c.action_id != known.id]
+    return plan.model_copy(
+        update={
+            "candidates": [first, *others][: len(plan.candidates)],
+            "decided_by": f"{plan.decided_by}+habits",
+        }
+    )
 
 
 def build_ranker() -> DecisionRanker:
@@ -193,7 +212,7 @@ async def live(bridge: ShellBridge, interface: Interface) -> RunState:
         async def rank(self, bundle: ContextBundle, actions: list[ActionDescriptor]) -> ActionPlan:
             screen = [f for f in bundle.fragments if f.source.startswith("device.")]
             plan = await super().rank(bundle.model_copy(update={"fragments": screen}), actions)
-            return context.personalize(plan, actions)
+            return habit_first(plan, actions, context.seen.usual if context.seen else "")
 
     class PersonalGenerator(OllamaGenerator):
         async def generate(self, bundle: ContextBundle, instruction: str) -> str:
