@@ -19,6 +19,12 @@ SECRETS = [
     ("The password is Sunny-42", "password", "Sunny-42"),
     ("Your verification code is 482 913.", "login code", "482 913"),
     ("482913 is your login code", "login code", "482913"),
+    ("Enter 90317745 in the app to continue", "login code", "90317745"),
+    ("POSTGRES_PASSWORD=tournesol", "password", "tournesol"),
+    ("le mdp Tour_92! pour le wifi", "password", "Tour_92!"),
+    ("The password is now Blue!77", "password", "Blue!77"),
+    ("Passphrase: green tractor sings at noon.", "password", "green tractor sings at noon"),
+    ("LLM_KEY: " + "a1B2" * 9, "key", "a1B2" * 9),
 ]
 
 
@@ -38,6 +44,10 @@ def test_each_secret_is_found_and_hidden(text: str, kind: str, value: str) -> No
         "ISBN 978-2-07-036822-8, call 01 23 45 67 89",
         "commit 771ba616313b358bd08b410c75e7937f6c104975",
         "The password is required. Forgot your password?",
+        "password: ********",
+        "API_KEY=<your-key-goes-right-here>",
+        "Postal code 75011, error code 5032, the code of 2026",
+        "Confirm the transfer of 1200 € before 12/03/2027",
         "Room 4021, floor 12, 15000 € before 2027",
         "FR76 is how a French IBAN starts",
     ],

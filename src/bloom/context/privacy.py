@@ -43,23 +43,44 @@ def _is_french_ssn(raw: str) -> bool:
     return len(code) == 15 and int(code[13:]) == 97 - int(code[:13]) % 97
 
 
+def _is_given(raw: str) -> bool:
+    """Something was filled in: not "********", "<your password>" or an empty field."""
+    return bool(re.search(r"[^\W_]", raw)) and not re.match(
+        r"[<\[{$]|your|votre|https?:|x{4}", raw, re.IGNORECASE
+    )
+
+
 def _looks_chosen(raw: str) -> bool:
     """After "the password is", a real password rather than the next word ("required", "wrong")."""
-    return bool(re.search(r"\d|[^\w.,;:!?'\u2019)\"-]|[a-z][A-Z]", raw))
+    chosen = re.search(r"\d|[^\w.,;:!?'\u2019)\"-]|[a-z][A-Z]", raw)
+    return bool(chosen) and _is_given(raw)
+
+
+def _looks_random(raw: str) -> bool:
+    return bool(re.search(r"\d", raw) and re.search(r"[A-Za-z]", raw)) and _is_given(raw)
 
 
 APOSTROPHE = "['\u2019]"
 PASSWORD = (
-    r"\b(?:pass ?word|passwd|pass ?phrase|pwd|mot de passe|mdp|pin(?: code)?"
-    rf"|code (?:pin|secret|d{APOSTROPHE}acc[eè]s))\b"
+    r"(?<![A-Za-z])(?:pass ?word|passwd|pass ?phrase|pass ?code|pwd|mot de passe|phrase secr[eè]te|mdp"
+    rf"|pin(?: code)?|digicode|code (?:pin|secret|d{APOSTROPHE}acc[eè]s|d{APOSTROPHE}entr[eé]e|wi-?fi)"
+    r"|(?:door|gate|wi-?fi|access) (?:code|key)|cl[eé] wi-?fi)(?![A-Za-z])"
 )
 QUOTE = "[\"'(`\u00ab\u201c\u2018]?[ \u00a0]?"
 VALUE = '(?P<value>[^\\s"\u00bb\u201d]{4,64})'
-LOGIN_CODE = (
-    r"(?:v[eé]rification|verify|usage unique|one[- ]time|otp|2fa|authentif\w+|authentic\w+|"
-    r"connexion|log ?in|sign[- ]in|s[eé]curit[eéy]|confirmation)"
+# Said in a login message, or in a sentence that asks to type a number.
+LOGIN = (
+    r"(?:v[eé]rifi\w+|verify|usage unique|one[- ]time|otp|2fa|authentif\w+|authentic\w+|connexion|log ?in"
+    r"|sign[- ]in|s[eé]curit[eéy]|confirm\w*|enter|type in|saisi\w+|entre[rz]|recopi\w+|sms|texto"
+    r"|to (?:continue|release|approve)|pour (?:continuer|valider|autoriser)"
+    r"|(?<!postal )(?<!zip )(?<!promo )(?<!error )(?<!exit )(?<!status )(?<!discount )"
+    r"code(?! (?:postal|promo|client|erreur|barre|ape|naf|article|produit)))"
 )
-SHORT_CODE = r"\d{3}[ -]?\d{3}|\d{4,8}"
+YEAR = r"(?!(?:19|20)\d\d(?!\d))"
+SHORT_CODE = (
+    rf"(?<![\w.,/#+-]){YEAR}(?P<value>\d{{3}}[ \u00a0-]\d{{3}}|\d{{4,8}})"
+    r"(?![\w/€$£%]| ?(?:€|eur|usd|\$|£)|[.,-]\d)"  # an amount, a date, a longer number
+)
 
 # (kind, pattern, check). The group "value" is what gets hidden; the check removes look-alikes.
 RULES: list[tuple[str, re.Pattern[str], Callable[[str], bool] | None]] = [
@@ -102,30 +123,32 @@ RULES: list[tuple[str, re.Pattern[str], Callable[[str], bool] | None]] = [
         _is_card,
     ),
     (
-        "password",
-        re.compile(rf"{PASSWORD}[^\n:=]{{0,40}}[:=]\s*{QUOTE}{VALUE}", re.IGNORECASE),
-        None,
+        "key",
+        re.compile(
+            r"(?:secret|token|api_?key|access_?key|_key|bearer|credential)s?[\"']?\s*[:=]?\s*[\"']?"
+            r"(?P<value>[\w+/=.-]{16,200})",
+            re.IGNORECASE,
+        ),
+        _looks_random,
     ),
     (
         "password",
+        re.compile(r"(?:pass ?phrase|phrase secr[eè]te)[^\n:=]{0,20}[:=]\s*(?P<value>[^\n.]{4,100})", re.I),
+        None,
+    ),
+    ("password", re.compile(rf"{PASSWORD}[^\n:=]{{0,40}}[:=]\s*{QUOTE}{VALUE}", re.IGNORECASE), _is_given),
+    (
+        "password",
         re.compile(
-            rf"{PASSWORD}[^\n.:=]{{0,40}}?\b(?:is|est|c{APOSTROPHE}est|sera|will be|to|en)\s+{QUOTE}{VALUE}",
+            rf"{PASSWORD}[^\n.:=]{{0,40}}?\b(?:is|est|c{APOSTROPHE}est|sera|will be|to|en)\s+"
+            rf"(?:(?!not\b|pas\b)[a-zà-ÿ]{{1,12}}\s+){{0,2}}{QUOTE}{VALUE}",
             re.IGNORECASE,
         ),
         _looks_chosen,
     ),
-    (
-        "login code",
-        re.compile(rf"\b{LOGIN_CODE}\b[^\n.]{{0,60}}?(?<![\w.,/-])(?P<value>{SHORT_CODE})(?![\w/€$%])", re.I),
-        None,
-    ),
-    (
-        "login code",
-        re.compile(
-            rf"(?<![\w.,/-])(?P<value>{SHORT_CODE})(?![\w/€$%])[^\n.\d]{{0,40}}?\b{LOGIN_CODE}\b", re.I
-        ),
-        None,
-    ),
+    ("password", re.compile(rf"{PASSWORD}[ \u00a0\t\n]+{QUOTE}{VALUE}", re.IGNORECASE), _looks_chosen),
+    ("login code", re.compile(rf"\b{LOGIN}\b[^\n]{{0,60}}?{SHORT_CODE}", re.IGNORECASE), None),
+    ("login code", re.compile(rf"{SHORT_CODE}[^\n\d,;]{{0,40}}?\b{LOGIN}\b", re.IGNORECASE), None),
 ]
 
 
