@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from bloom.context.local import INTIMATE, INTIMATE_QUESTION, KINDS, LocalContext
+from bloom.app import habit_first
+from bloom.context.local import INTIMATE_QUESTION, KINDS, LocalContext
 from bloom.context.memory import Memory
 from bloom.context.passages import select
 from bloom.context.privacy import find_secrets
@@ -85,12 +86,12 @@ def long_texts() -> dict[str, Any]:
     return result
 
 
-def secrets() -> dict[str, Any]:
-    """A secret counts as found when no character of it survives, spaces aside."""
+def secrets(name: str = "context_privacy.jsonl") -> dict[str, Any]:
+    """A secret counts as found when the whole value is inside one hidden span."""
     found = missed = false = 0
     misses: list[str] = []
     alarms: list[str] = []
-    data = rows("context_privacy.jsonl")
+    data = rows(name)
     for row in data:
         spans = [row["text"][s.start : s.end] for s in find_secrets(row["text"])]
         values = [secret["value"] for secret in row["secrets"]]
@@ -146,8 +147,8 @@ async def situations(model: SystemOneDecision | None) -> dict[str, Any]:
     return result
 
 
-async def intimacy(model: SystemOneDecision) -> dict[str, Any]:
-    data = rows("context_privacy.jsonl")
+async def intimacy(model: SystemOneDecision, name: str) -> dict[str, Any]:
+    data = rows(name)
     context = LocalContext(model=model, deadline_s=30)
     caught = false = 0
     wrong: list[str] = []
@@ -159,8 +160,8 @@ async def intimacy(model: SystemOneDecision) -> dict[str, Any]:
         wrong += [row["id"]] if said != row["intimate"] else []
     intimate = sum(row["intimate"] for row in data)
     return {
+        "set": name,
         "question": INTIMATE_QUESTION.prompt,
-        "yes": INTIMATE,
         "intimate_texts": intimate,
         "recall": percent(caught, intimate),
         "precision": percent(caught, caught + false),
@@ -168,9 +169,16 @@ async def intimacy(model: SystemOneDecision) -> dict[str, Any]:
     }
 
 
-async def habits(model: SystemOneDecision | None) -> dict[str, Any]:
-    """Top 1 with an empty memory, then with the user's history. `model` labels the current text."""
-    data = rows("context_habits.jsonl")
+async def label(context: LocalContext, past: dict[str, Any]) -> str:
+    """As in real use, the kind of each past text comes from the model, mistakes included."""
+    obs = screen(past, past.get("text") or past.get("window_title") or "-")
+    bundle = await context.assemble(obs, 4000)
+    return next((f.content for f in bundle.fragments if f.source == "device.kind"), "")
+
+
+async def habits(model: SystemOneDecision | None, name: str) -> dict[str, Any]:
+    """Top 1 with an empty memory, then with the user's history, every text labelled by `model`."""
+    data = rows(name)
     groups: dict[str, dict[str, int]] = {}
     for row in data:
         now = row["situation"]
@@ -185,13 +193,14 @@ async def habits(model: SystemOneDecision | None) -> dict[str, Any]:
                     for i, past in enumerate(row["history"]):
                         site = past.get("site")
                         obs = screen(past, "-", SITES.format(site, 100 + i) if site else None)
-                        kind = LABELS[past["kind"]] if model else ""
+                        kind = await label(LocalContext(model=model, deadline_s=30), past) if model else ""
                         memory.remember(obs, action_id=past["action_id"], kind=kind)
                 context = LocalContext(memory, model, deadline_s=30)
                 site = now.get("site")
                 obs = screen(now, None, now.get("url") or (SITES.format(site, 999) if site else None))
                 bundle = await context.assemble(obs, 4000)
-                plan = context.personalize(await live_order(bundle), list(CATALOG))
+                usual = context.seen.usual if context.seen else ""
+                plan = habit_first(await live_order(bundle), list(CATALOG), usual)
                 expected = row["expected"] if isinstance(row["expected"], list) else [row["expected"]]
                 group[name] += plan.candidates[0].action_id in expected
     groups["all"] = {key: sum(g[key] for g in groups.values()) for key in ("n", "without", "with")}
@@ -210,14 +219,22 @@ async def measure(name: str | None) -> dict[str, Any]:
         "long_texts": long_texts(),
         "secrets": secrets(),
         "situations_rules_only": await situations(None),
-        "habits_rules_only": await habits(None),
+        "habits_rules_only": await habits(None, "context_habits.jsonl"),
     }
     if name:
         model = SystemOneDecision(name)
         await model.warm()
         result["situations_with_model"] = await situations(model)
-        result["intimacy"] = await intimacy(model)
-        result["habits_with_model"] = await habits(model)
+        result["intimacy"] = await intimacy(model, "context_privacy.jsonl")
+        result["habits_with_model"] = await habits(model, "context_habits.jsonl")
+        for name in ("context_privacy.v2.jsonl", "context_habits.v2.jsonl"):
+            if (DATA / name).exists():
+                result[name] = await (intimacy if "privacy" in name else habits)(model, name)
+    for name in ("context_privacy.v2.jsonl", "context_habits.v2.jsonl"):
+        if (DATA / name).exists() and "privacy" in name:
+            result["secrets_v2"] = secrets(name)
+        elif (DATA / name).exists():
+            result["habits_rules_only_v2"] = await habits(None, name)
     return result
 
 
