@@ -203,8 +203,10 @@ class Memory:
             preferences,
             "\n".join(habits),
             f"Written earlier on this page ({last[0]}): {last[1]}" if last else "",
-            # The same kind of text in this place says more than the same kind anywhere.
+            # The same kind of text in this place first, then this place: the kind comes from a small
+            # model and is often wrong. Then the same kind anywhere, for a place never seen.
             _habit([action for action, its_kind in here if its_kind == kind])
+            or _habit([action for action, _ in here])
             or _habit([action for action, _ in alike]),
         )
 

@@ -305,13 +305,17 @@ async def test_a_habit_counts_from_the_second_time(memory: Memory) -> None:
     assert await usual(memory, screen()) == ""  # no clear habit any more
 
 
-async def test_a_habit_does_not_apply_to_another_kind_of_text(memory: Memory) -> None:
+async def test_the_same_kind_of_text_in_this_place_counts_first(memory: Memory) -> None:
     for _ in range(3):
         memory.remember(screen(), action_id="text.translate", kind="mail or chat message")
     meeting = Model("an event, an appointment or a deadline with a date or a time")
     assert await usual(memory, screen(), Model()) == "text.translate"
     assert await usual(memory, screen(app="signal", url=None), Model()) == "text.translate"
-    assert await usual(memory, screen(), meeting) == ""
+    # The label is often wrong: in a place with a clear habit, the habit still applies.
+    assert await usual(memory, screen(), meeting) == "text.translate"
+    memory.remember(screen(), action_id="calendar.add_event", kind="meeting or appointment")
+    memory.remember(screen(), action_id="calendar.add_event", kind="meeting or appointment")
+    assert await usual(memory, screen(), meeting) == "calendar.add_event"
 
 
 async def test_a_generator_gets_the_preferences_as_part_of_its_task(memory: Memory) -> None:
