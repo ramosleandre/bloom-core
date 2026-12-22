@@ -88,6 +88,28 @@ def test_private_places(app: str, url: str | None, expected: str | None) -> None
     assert exclusion(app, url, ["mybank.example", "signal"]) == expected
 
 
+def test_a_rule_naming_a_browser_covers_the_extension_captures() -> None:
+    assert exclusion("browser", "https://news.example/", ["firefox"]) == "firefox"
+    assert exclusion("browser", "https://news.example/", ["signal"]) is None
+
+
+@pytest.mark.parametrize(
+    ("url", "title", "expected"),
+    [
+        ("https://vault.bitwarden.eu/#/vault", "Vaults | Bitwarden Web vault", "bitwarden.eu"),
+        ("https://app.nordpass.com/", "NordPass", "nordpass.com"),
+        ("https://pass.proton.me/u/0", "Proton Pass", "pass.proton.me"),
+        (None, "Passwords \u2014 Mozilla Firefox", "password managers"),
+        (None, "Google Password Manager", "password managers"),
+        (None, "Vaults | Bitwarden Web vault", "password managers"),
+        ("https://news.example/lastpass", "LastPass breach explained", None),  # the address says enough
+        (None, "How to choose a strong password", None),
+    ],
+)
+def test_password_managers_are_always_private(url: str | None, title: str, expected: str | None) -> None:
+    assert exclusion("firefox", url, [], title) == expected
+
+
 def test_a_pasted_address_becomes_a_site_rule() -> None:
     assert clean_rule(" https://www.MyBank.example/login?x=1 ") == "mybank.example"
     assert clean_rule("www.mybank.example/login") == "mybank.example"

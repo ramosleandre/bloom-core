@@ -8,6 +8,7 @@ too slow, everything still works: the text is simply not labeled.
 from __future__ import annotations
 
 import asyncio
+import re
 import sqlite3
 from typing import NamedTuple
 from uuid import uuid4
@@ -56,7 +57,11 @@ INTIMATE_QUESTION = Question(
     ],
 )
 GIVEN_ON_PURPOSE = {"user.input", "local.document"}  # typed or chosen by the user, not captured
-SAMPLE = 1200  # characters: small decision models read about 1,000 tokens, question included
+SAMPLE = 1200  # bytes: small decision models read about 1,000 tokens, question included
+# Only a reply is the user's own new text. Summaries, sheets, explanations and translations
+# restate the screen, and the captured text is never kept.
+OWN_WRITING = {"reply.draft"}
+BROWSER = re.compile(r"firefox|chrom|brave|vivaldi|epiphany|safari|\bedge\b|\bopera\b|^browser$", re.I)
 
 Source = tuple[str, str | None, Trust]
 
@@ -112,7 +117,13 @@ class LocalContext:
             rules = self.memory.excluded if self.memory else []
         except (sqlite3.Error, OSError):
             return "any app until its list of private places can be read again"
-        return exclusion(obs.app_bundle_id, obs.url, rules)
+        if found := exclusion(obs.app_bundle_id, obs.url, rules, obs.window_title):
+            return found
+        # Captured through accessibility, a browser page comes without its address, so a private
+        # website cannot be recognized: once the user has listed one, such a page is not read.
+        if obs.url is None and BROWSER.search(obs.app_bundle_id) and any("." in rule for rule in rules):
+            return "a browser page whose address is unknown while private websites are listed"
+        return None
 
     async def assemble(self, obs: Observation, budget_tokens: int) -> ContextBundle:
         if self.blocked(obs):
@@ -192,11 +203,12 @@ class LocalContext:
         """Ask the small model what the text is. No answer in time means no label, never a failure."""
         if self.model is None or not (obs.selected_text or "").strip():
             return "", None
-        title = (obs.window_title or "")[:200]
+        title, text = (obs.window_title or "")[:200], obs.selected_text or ""
+        read = select(text, SAMPLE)  # the sentences the generator is most likely to use
         fragments, _ = self._fit(
             [
                 ("device.window", title, Trust.UNTRUSTED),
-                ("device.selection", (obs.selected_text or "")[:SAMPLE], Trust.UNTRUSTED),
+                ("device.selection", read, Trust.UNTRUSTED),
             ],
             4 * (SAMPLE + 200),
         )
@@ -211,9 +223,11 @@ class LocalContext:
         except Exception:  # not installed, busy, too slow: the run goes on without a label
             return "", None
         label = KINDS.get(kind.choice or "", "") if kind.confidence >= 0.5 else ""
-        # An unsure "nothing intimate" does not clear a text.
+        # An unsure "nothing intimate", or one about a text the model did not read in full, does not
+        # clear a text.
         private = intimate.choice in INTIMATE
-        return label, True if private else False if intimate.confidence >= 0.6 else None
+        sure = intimate.confidence >= 0.6 and read == text
+        return label, True if private else False if sure else None
 
     def _recall(self, obs: Observation, kind: str) -> Recall:
         try:
@@ -234,7 +248,8 @@ class LocalContext:
             or run.chosen is None
         ):
             return
-        text = run.chosen.args.get("text") if run.chosen.generated_by else None
+        own = run.chosen.generated_by and run.chosen.action_id in OWN_WRITING
+        text = run.chosen.args.get("text") if own else None
         # Without a clear "no, nothing intimate" from the model we were given, no text is kept.
         cleared = self.model is None or seen.intimate is False
         prose = isinstance(text, str) and not text.lstrip().startswith("{")  # a quiz is JSON

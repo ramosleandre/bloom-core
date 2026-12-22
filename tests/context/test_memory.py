@@ -294,6 +294,71 @@ async def usual(memory: Memory, obs: Observation, model: Model | None = None) ->
     return context.seen.usual
 
 
+async def test_a_browser_page_without_its_address_is_not_read_once_a_site_is_private(memory: Memory) -> None:
+    context = LocalContext(memory)
+    page = screen(app="Firefox", url=None)  # read through accessibility: no address
+    assert context.blocked(page) is None
+    memory.excluded = ["signal"]
+    assert context.blocked(page) is None  # an app rule needs no address
+    memory.excluded = ["signal", "mybank.example"]
+    assert context.blocked(page)
+    assert context.blocked(screen(app="Signal", url=None)) == "signal"
+    assert context.blocked(screen(app="libreoffice", url=None)) is None  # not a browser
+
+
+def test_old_entries_are_erased_even_while_memory_is_paused(tmp_path: Path) -> None:
+    memory = Memory(tmp_path / "m.sqlite3")
+    memory.remember(screen(), action_id="text.summarize")
+    memory.enabled = False
+    with sqlite3.connect(memory.path) as db:
+        db.execute("UPDATE entry SET at = '2020-01-01T00:00:00+00:00'")
+    db.close()
+    assert memory.inspect() == []
+    with sqlite3.connect(memory.path) as db:
+        assert db.execute("SELECT COUNT(*) FROM entry").fetchone() == (0,)
+    db.close()
+
+
+def test_the_user_sees_everything_that_is_kept(tmp_path: Path) -> None:
+    memory = Memory(tmp_path / "m.sqlite3", keep=60)
+    for i in range(65):
+        memory.remember(screen(), action_id=f"action.{i}")
+    assert len(memory.inspect()) == 60
+
+
+def test_a_secret_at_the_end_of_a_long_title_is_hidden_before_the_title_is_cut(memory: Memory) -> None:
+    title = "a" * 190 + " FR14 2004 1010 0505 0001 3M02 606"
+    memory.remember(screen().model_copy(update={"window_title": title}), action_id="notes.save")
+    (entry,) = memory.inspect()
+    assert "2004" not in entry.title and "FR14" not in entry.title
+
+
+async def test_a_habit_from_elsewhere_does_not_override_this_place(memory: Memory) -> None:
+    for _ in range(3):
+        memory.remember(
+            screen(app="signal", url=None), action_id="text.translate", kind="mail or chat message"
+        )
+    for action in ("text.summarize", "reply.draft"):
+        memory.remember(screen(), action_id=action, kind="mail or chat message")
+    assert await usual(memory, screen(), Model()) == ""  # this place has no clear habit
+    assert await usual(memory, screen(app="discord", url=None), Model()) == "text.translate"  # never seen
+
+
+async def test_a_text_too_long_for_the_model_to_read_in_full_is_never_cleared(memory: Memory) -> None:
+    await use(LocalContext(memory, Model()), screen("We moved the meeting to Thursday at noon. " * 60))
+    (entry,) = memory.inspect()
+    assert entry.excerpt == ""
+
+
+async def test_a_summary_is_remembered_without_its_text(memory: Memory) -> None:
+    source = "Dear Sam, the results of your scan came back this morning."
+    summary = ResolvedAction(
+        action_id="text.summarize", args={"text": source}, preview="", generated_by="local"
+    )
+    await use(LocalContext(memory, Model()), screen(source), chosen=summary)
+    assert [(e.action_id, e.excerpt) for e in memory.inspect()] == [("text.summarize", "")]
+
+
 async def test_a_habit_counts_from_the_second_time(memory: Memory) -> None:
     memory.remember(screen(), action_id="text.translate")
     assert await usual(memory, screen()) == ""

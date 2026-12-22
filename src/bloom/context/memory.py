@@ -82,7 +82,14 @@ class Memory:
             db.execute("PRAGMA secure_delete = ON")  # forgetting overwrites the bytes on disk
             db.execute(ENTRY)
             db.execute(SETTING)
+            self._prune(db)  # also while memory is paused: nothing outlives its days
             yield db
+
+    def _prune(self, db: sqlite3.Connection) -> None:
+        db.execute(
+            "DELETE FROM entry WHERE at < ? OR id NOT IN (SELECT id FROM entry ORDER BY id DESC LIMIT ?)",
+            (self._oldest(), self.keep),
+        )
 
     def _oldest(self) -> str:
         return (datetime.now(UTC) - timedelta(days=self.days)).isoformat()
@@ -132,7 +139,7 @@ class Memory:
             obs.app_bundle_id[:100],
             "" if private else site_of(obs.url)[:100],
             "" if private else page_of(obs),
-            "" if private else redact((obs.window_title or "")[:200]),
+            "" if private else redact(obs.window_title or "")[:200],  # cut after: a cut secret is unseen
             kind,
             action_id,
             "" if private else _shorten(redact(excerpt)),
@@ -145,18 +152,15 @@ class Memory:
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 entry,
             )
-            db.execute(
-                "DELETE FROM entry WHERE at < ? OR id NOT IN (SELECT id FROM entry ORDER BY id DESC LIMIT ?)",
-                (self._oldest(), self.keep),
-            )
+            self._prune(db)
 
-    def inspect(self, limit: int = 50) -> list[Entry]:
-        """What the user can see, most recent first."""
+    def inspect(self, limit: int | None = None) -> list[Entry]:
+        """What the user can see, most recent first: by default, everything that is kept."""
         with self._open() as db:
             rows = db.execute(
                 "SELECT id, at, app, site, title, kind, action_id, excerpt FROM entry"
                 " WHERE at >= ? ORDER BY id DESC LIMIT ?",
-                (self._oldest(), limit),
+                (self._oldest(), limit or self.keep),
             ).fetchall()
         return [Entry(row[0], datetime.fromisoformat(row[1]), *row[2:]) for row in rows]
 
@@ -204,10 +208,10 @@ class Memory:
             "\n".join(habits),
             f"Written earlier on this page ({last[0]}): {last[1]}" if last else "",
             # The same kind of text in this place first, then this place: the kind comes from a small
-            # model and is often wrong. Then the same kind anywhere, for a place never seen.
+            # model and is often wrong. The same kind anywhere only for a place never seen.
             _habit([action for action, its_kind in here if its_kind == kind])
             or _habit([action for action, _ in here])
-            or _habit([action for action, _ in alike]),
+            or ("" if here else _habit([action for action, _ in alike])),
         )
 
 

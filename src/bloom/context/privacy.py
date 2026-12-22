@@ -174,9 +174,20 @@ def redact(text: str) -> str:
 
 # Password managers: their whole purpose is to show secrets.
 ALWAYS_EXCLUDED = (
-    "1password", "bitwarden", "dashlane", "enpass", "keepass", "keepassxc", "lastpass", "nordpass",
-    "seahorse", "1password.com", "bitwarden.com", "dashlane.com", "lastpass.com", "passwords.google.com",
+    "1password", "bitwarden", "dashlane", "enpass", "keepass", "keepassxc", "keeper", "lastpass",
+    "nordpass", "proton pass", "seahorse",
+    "1password.ca", "1password.com", "1password.eu", "bitwarden.com", "bitwarden.eu", "dashlane.com",
+    "keepersecurity.com", "keepersecurity.eu", "lastpass.com", "nordpass.com", "pass.proton.me",
+    "passwords.google.com",
 )  # fmt: skip
+# A password manager's page captured without its address is recognized by its title.
+PASSWORD_PAGE = re.compile(
+    r"\b(?:1password|bitwarden|dashlane|enpass|keepass(?:xc)?|lastpass|nordpass|proton pass)\b"
+    r"|password manager|^(?:passwords|logins (?:&|and) passwords)\b",
+    re.IGNORECASE,
+)
+# The browser extension reports its captures as "browser": a rule naming a browser covers them.
+BROWSERS = {"firefox", "chrome", "chromium", "google-chrome"}
 
 
 def site_of(url: str | None) -> str:
@@ -192,11 +203,13 @@ def clean_rule(raw: str) -> str:
     return (site_of(raw) if "://" in raw else raw.split("/")[0].removeprefix("www."))[:100]
 
 
-def exclusion(app: str, url: str | None, rules: Iterable[str]) -> str | None:
+def exclusion(app: str, url: str | None, rules: Iterable[str], title: str | None = None) -> str | None:
     """The rule that forbids this app or site, if any. A site rule covers its subdomains."""
     app, site = app.lower(), site_of(url)
-    names = {app, *re.split(r"[^a-z0-9]+", app)}
+    names = {app, *re.split(r"[^a-z0-9]+", app)} | (BROWSERS if app == "browser" else set())
     for rule in (*ALWAYS_EXCLUDED, *rules):
         if rule and (rule in names or site == rule or site.endswith("." + rule)):
             return rule
+    if url is None and title and PASSWORD_PAGE.search(title):
+        return "password managers"
     return None
