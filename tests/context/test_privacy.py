@@ -9,6 +9,8 @@ from bloom.context.privacy import clean_rule, exclusion, find_secrets, redact
 SECRETS = [
     ("Pay with 4242 4242 4242 4242 12/26", "card number", "4242 4242 4242 4242"),
     ("amex 378282246310005.", "card number", "378282246310005"),
+    ("Diners 3056 930902 5904", "card number", "3056 930902 5904"),
+    ("JCB 3530111333300000", "card number", "3530111333300000"),
     ("IBAN : FR14 2004 1010 0505 0001 3M02 606 merci", "bank account", "FR14 2004 1010 0505 0001 3M02 606"),
     ("send it to DE89370400440532013000", "bank account", "DE89370400440532013000"),
     ("NIR 2 69 05 49 588 157 80", "social security number", "2 69 05 49 588 157 80"),

@@ -117,8 +117,9 @@ RULES: list[tuple[str, re.Pattern[str], Callable[[str], bool] | None]] = [
     (
         "card number",
         re.compile(
-            rf"(?<!\d)(?P<value>(?:4\d|5[1-5]|2[2-7]|6\d)\d\d(?:{GAP}\d{{4}}){{3}}"
-            rf"|3[47]\d\d{GAP}\d{{6}}{GAP}\d{{5}})(?!\d)"
+            rf"(?<!\d)(?P<value>(?:4\d|5[1-5]|2[2-7]|6\d|35)\d\d(?:{GAP}\d{{4}}){{3}}"  # JCB: 35
+            rf"|3[47]\d\d{GAP}\d{{6}}{GAP}\d{{5}}"  # American Express
+            rf"|3(?:0[0-5]|[689]\d)\d{GAP}\d{{6}}{GAP}\d{{4}})(?!\d)"  # Diners Club
         ),
         _is_card,
     ),
