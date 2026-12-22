@@ -6,6 +6,7 @@ import { ExecutionView } from './ExecutionView';
 import { ProcessingStatus } from './ProcessingStatus';
 import { useExecutionFlow } from './useExecutionFlow';
 import { ActivityView } from './ActivityView';
+import { MemoryView } from './MemoryView';
 import { ApprovalPanel } from './ApprovalPanel';
 import { useBridge } from './bridge';
 import type { StartCommand } from './contracts.generated';
@@ -42,7 +43,7 @@ function savedPreferences(): Preferences {
 
 export function App() {
   const { state, connection, error, dismissError, send } = useBridge();
-  const [page, setPage] = useState<'activity' | 'pie' | 'settings'>('activity');
+  const [page, setPage] = useState<'activity' | 'pie' | 'memory' | 'settings'>('activity');
   const [prefs, setPrefs] = useState(savedPreferences);
   const [submitted, setSubmitted] = useState(false);
   const [nativePie, setNativePie] = useState(isTauri());
@@ -390,20 +391,23 @@ export function App() {
               [
                 { id: 'activity', icon: 'activity', label: 'Activity' },
                 { id: 'pie', icon: 'pie', label: 'Pie menu' },
+                { id: 'memory', icon: 'clock', label: 'Memory' },
                 { id: 'settings', icon: 'settings', label: 'Preferences' },
               ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                className={`nav-item ${page === item.id ? 'active' : ''}`}
-                aria-current={page === item.id ? 'page' : undefined}
-                onClick={() => setPage(item.id)}
-              >
-                <Icon name={item.icon} size={19} />
-                <span>{item.label}</span>
-                {page === item.id && <span className="nav-dot" />}
-              </button>
-            ))}
+            )
+              .filter((item) => item.id !== 'memory' || state.memory)
+              .map((item) => (
+                <button
+                  key={item.id}
+                  className={`nav-item ${page === item.id ? 'active' : ''}`}
+                  aria-current={page === item.id ? 'page' : undefined}
+                  onClick={() => setPage(item.id)}
+                >
+                  <Icon name={item.icon} size={19} />
+                  <span>{item.label}</span>
+                  {page === item.id && <span className="nav-dot" />}
+                </button>
+              ))}
           </nav>
           <div className="sidebar-bottom">
             <div className="local-card">
@@ -431,7 +435,13 @@ export function App() {
           <header className="workspace-header">
             <div>
               <h1>
-                {page === 'activity' ? 'Activity' : page === 'pie' ? 'Pie menu' : 'Preferences'}
+                {page === 'activity'
+                  ? 'Activity'
+                  : page === 'pie'
+                    ? 'Pie menu'
+                    : page === 'memory'
+                      ? 'Memory'
+                      : 'Preferences'}
               </h1>
               <span className="workspace-mode">{live ? 'Local assistant' : 'Demo mode'}</span>
             </div>
@@ -644,6 +654,22 @@ export function App() {
                   </section>
                 </div>
               </>
+            )}
+            {page === 'memory' && state.memory && (
+              <MemoryView
+                memory={state.memory}
+                connected={connected}
+                change={(change) =>
+                  send({
+                    type: 'memory',
+                    enabled: null,
+                    preferences: null,
+                    excluded: null,
+                    forget: null,
+                    ...change,
+                  })
+                }
+              />
             )}
             {page === 'settings' && (
               <>

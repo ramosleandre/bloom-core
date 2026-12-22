@@ -3,8 +3,8 @@
     make bench
     make bench backends=rules,laya data=lab/datasets/situations.jsonl out=lab/results/2027-01-20_decision
 
-Protocol: each situation becomes an Observation, then a ContextBundle (through block B's assembler,
-mocked until the real one exists), then each backend ranks the available actions through
+Protocol: each situation becomes an Observation, then a ContextBundle (through block B's real
+assembler), then each backend ranks the available actions through
 block A's real DecisionRanker. Metrics: top1, top3, p50 and p95 latency.
 The "random" row gives the score of a random ranking: a backend that does not beat it is useless.
 """
@@ -25,8 +25,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel
 
-from bloom.context.mock import MockContext
-from bloom.core.contracts import ActionDescriptor, Criticality, Observation
+from bloom.context.local import LocalContext
+from bloom.core.contracts import ActionDescriptor, Criticality, Observation, Sensitivity
 from bloom.decision.adapters import BACKENDS
 from bloom.decision.ranker import DecisionRanker
 
@@ -79,7 +79,8 @@ def percentile(values: list[float], q: int) -> float | None:
 
 async def score_backend(name: str, situations: list[Situation], warmup: int) -> Score:
     ranker = DecisionRanker([BACKENDS[name]()], top_k=TOP_K)
-    assembler = MockContext()  # Replace with block B's real assembler as soon as it exists.
+    # Block B's real assembler, without memory or model. PERSONAL so that hosted backends may be compared.
+    assembler = LocalContext(floor=Sensitivity.PERSONAL)
     ranked: dict[str, list[str]] = {}
     latencies: list[float] = []
     hits1 = hits3 = 0

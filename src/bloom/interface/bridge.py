@@ -72,8 +72,37 @@ class ApprovalCommand(Frozen):
     response: ApprovalResponse
 
 
+class MemoryCommand(Frozen):
+    """The user changes or erases what Bloom remembers. Absent fields stay as they are."""
+
+    type: Literal["memory"]
+    enabled: bool | None = None
+    preferences: str | None = Field(default=None, max_length=600)
+    excluded: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=100)
+    forget: Annotated[int, Field(ge=1, le=2**63 - 1)] | Literal["all"] | None = None
+
+
+class MemoryEntry(Frozen):
+    id: int
+    at: datetime
+    app: str
+    site: str
+    title: str
+    kind: str
+    action_id: str
+    excerpt: str
+
+
+class MemoryView(Frozen):
+    enabled: bool = True
+    preferences: str = ""
+    excluded: list[str] = Field(default_factory=list)
+    entries: list[MemoryEntry] = Field(default_factory=list)
+    warning: str | None = None
+
+
 ClientCommand = Annotated[
-    StartCommand | ChoiceCommand | ApprovalCommand | AnswerCommand | CancelCommand,
+    StartCommand | ChoiceCommand | ApprovalCommand | AnswerCommand | CancelCommand | MemoryCommand,
     Field(discriminator="type"),
 ]
 COMMAND = TypeAdapter(ClientCommand)
@@ -104,6 +133,7 @@ class BridgeState(Frozen):
     approval: ApprovalRequest | None = None
     history: list[RunState] = Field(default_factory=list)
     history_warning: str | None = None
+    memory: MemoryView | None = None  # None: this mode has no memory
 
 
 class StateEvent(Frozen):
@@ -160,15 +190,17 @@ class ShellBridge:
         *,
         port: int = 8765,
         live: bool = False,
+        memory: Callable[[MemoryCommand | None], MemoryView] | None = None,
     ) -> None:
         self.runner = runner
+        self.memory = memory  # injected by app.py: applies a change if any, returns the current view
         self.token = secrets.token_urlsafe(32)
         self.port = port
         self.clients: set[web.WebSocketResponse] = set()
         self.choice: asyncio.Future[MenuChoice] | None = None
         self.approval: asyncio.Future[ApprovalResponse] | None = None
         self.task: asyncio.Task[None] | None = None
-        self.state = BridgeState(mode="live" if live else "demo")
+        self.state = BridgeState(mode="live" if live else "demo", memory=memory(None) if memory else None)
         self.request = StartCommand(type="start")
         self.answer: asyncio.Future[str] | None = None
         self._snapshot_path = audit_path.with_suffix(".executions.json")
@@ -291,14 +323,31 @@ class ShellBridge:
                     update={"history_warning": "The result was recorded but its context could not be saved."}
                 )
             self.state = self.state.model_copy(
-                update={"phase": "idle", "plan": None, "approval": None, "question": None}
+                update={
+                    "phase": "idle",
+                    "plan": None,
+                    "approval": None,
+                    "question": None,
+                    "memory": self.memory(None) if self.memory else None,
+                }
             )
             await self.broadcast()
 
     async def command(
-        self, command: StartCommand | ChoiceCommand | ApprovalCommand | AnswerCommand | CancelCommand
+        self,
+        command: StartCommand
+        | ChoiceCommand
+        | ApprovalCommand
+        | AnswerCommand
+        | CancelCommand
+        | MemoryCommand,
     ) -> None:
-        if isinstance(command, CancelCommand):
+        if isinstance(command, MemoryCommand):
+            if self.memory is None:
+                raise ValueError("The demo has no memory.")
+            self.state = self.state.model_copy(update={"memory": self.memory(command)})
+            await self.broadcast()
+        elif isinstance(command, CancelCommand):
             if command.execution_id is not None and command.execution_id != self.state.execution_id:
                 raise ValueError("This execution is no longer active.")
             if self.task is not None and not self.task.done():

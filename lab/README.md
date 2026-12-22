@@ -5,6 +5,7 @@ Kept separate from the product: the lab imports `bloom`, the product never impor
 | Folder | Purpose | Track objective |
 |---|---|---|
 | `decision/` | compare decision backends (rules, Jev, Laya, Von…) on the same set and the same protocol | O1: decision prototype, state of the art |
+| `context/` | measure block B alone: passages kept, secrets hidden, kind of text, habits | PERF, O1 |
 | `bloom/` | measure Bloom end to end: hotkey → menu latency, gain from personalization | PERF |
 | `explore/` | exploration prototype (created in February): hypothesis written beforehand, result kept even if negative | O1 |
 | `datasets/` | the annotated situations, their format and their rules | O1, PERF |

@@ -143,7 +143,7 @@ Goal: on the reference Mac, hotkey, menu, action executed, for real.
 
 - [ ] [C] Real `observe()` on macOS: application, window, selection
 - [ ] [C] The 8 actions with their floor; real `execute()` for at least 3, including one `EXTERNAL`
-- [ ] [B] Real context: device and short-term fragments, labeled, trimmed to budget, no network
+- [x] [B] Real context: device and short-term fragments, labeled, trimmed to budget, no network (ADR 0016)
 - [ ] [A] A System 1 backend (Jev or Laya) behind `DecisionPort`, alongside the rules
 - [ ] [A] `generate()` (LLM) wired up for an action that writes
 - [ ] [D] Tauri shell: global hotkey, pie menu (fixed positions + contextual slots), approval window
@@ -191,7 +191,7 @@ Goal: nothing risky goes through without the user, and we prove it.
 Goal: the chosen solution is integrated and measured, and every objective has its evidence.
 
 - [ ] [A] Chosen solution integrated on `main`, before / after measurement on the October criteria · **end of April** {O1}
-- [ ] [B] Memory: `remember()` and measured personalization (top-1 gain with vs. without memory)
+- [ ] [B] Memory: `remember()` and measured personalization (top-1 gain with vs. without memory). 2026-12-22: implemented and measured on synthetic sets (`docs/evidence/perf.md`); a measurement on real use remains
 - [ ] [B] Exploration prototype concluded, even if negative · **April** {O1}
 - [ ] [A] [D] Optimization loop 2 · **end of May** {PERF}
 - [ ] [A] Second exchange with an expert, end-of-year memo · **end of May** {EXP}
