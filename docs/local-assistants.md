@@ -78,8 +78,9 @@ The source is frozen for the run and shown in an expandable context preview. Mis
 opens a text input clarification. Explicit text or a local .txt/.md/.pdf path is available
 from the context panel. PDF import covers the first 20 pages, up to 48,000 characters; scanned
 PDFs require future OCR support. The model sees a conservative 4,000-UTF-8-byte context: the
-start of the text, plus the app, title and URL, which always keep at least a tenth of it so that
-a long email is still recognized as an email. The UI discloses truncation. Notes preserve the
+app, title and URL, which always keep at least a tenth of it so that a long email is still
+recognized as an email, and the most useful sentences of the text, with a gap mark where text
+was left out. Code, logs and tables keep their beginning. The UI discloses truncation. Notes preserve the
 full captured text. Whole-document synthesis and chunking remain future work.
 
 A missing-context question remains attached to its original action. Switching from an
@@ -151,6 +152,26 @@ entries from before snapshots can reopen their result but have no saved original
 The model is small and local: quality and speed need measurement on actual reference tasks.
 No top-three accuracy claim is made for this prototype. An unavailable model fails clearly;
 it is never replaced by a fabricated result or a cloud request. Note saving needs no running model.
+
+## Memory and the optional decision model
+
+Bloom remembers which action was chosen, where and on what kind of text, so the usual action
+comes first next time. The Memory page in the main window shows every entry and can forget one
+or all, turn memory off, keep preferences (tone, language, signature) and list private places
+where Bloom reads nothing; password managers are always private. Secrets found by rule are
+replaced before anything is written. The file is `.bloom/memory.sqlite3`, user-only.
+
+An optional local decision model labels the kind of text and whether it is intimate (then no
+excerpt is kept). Install it once in the Ollama server Bloom uses:
+
+```bash
+ollama pull laya:322m-multilingual-bf16   # 658 MB, Apache 2.0
+```
+
+Set `BLOOM_SYSTEM1_MODEL` to use another local model with the decision capability, or to an
+empty value to use the rules alone. A model that is missing, remote or slower than 0.4 s is
+ignored for that run. It was tested with Ollama 0.40.6; the project runtime is not tested yet.
+Measured quality is low (see `docs/evidence/perf.md`): treat the labels as hints.
 
 ## Checks and reproduction
 

@@ -17,6 +17,27 @@ or uses remote desktop input. Browser replies are correlated to the capture requ
 local model is restricted to a loopback endpoint with no redirects or proxy. Context remains
 LOCAL_ONLY. See [ADR 0012](adr/0012-local-assistants.md) and [live operation](local-assistants.md).
 
+## Context memory (2026-12-22)
+
+Block B keeps the most useful sentences of a long text within the budget, finds secrets and
+private places by rule, and remembers the user's choices in a local SQLite file. An optional
+local System 1 model labels the kind of text and whether it is intimate, through a
+`DecisionPort` adapter in `decision/adapters/systemone.py` that `app.py` injects. B reports the
+usual action; `app.py` puts it first in the menu. The bridge adds a memory command and view for
+D's Memory page. No core contract changed. See [ADR 0016](adr/0016-context-memory-and-local-labels.md).
+
+```mermaid
+flowchart LR
+    OBS["Observation (C)"] --> PRIV["privacy.py<br/>private place? secrets"]
+    PRIV --> PASS["passages.py<br/>useful sentences within budget"]
+    MEM[("memory.sqlite3<br/>choices, preferences, excerpts")] --> LOC
+    PASS --> LOC["local.py<br/>LocalContext.assemble"]
+    S1["System 1 model, local<br/>(decision/adapters/systemone.py)"] -. "kind, intimate<br/>0.4 s deadline" .-> LOC
+    LOC --> BUNDLE["ContextBundle + seen.usual"]
+    BUNDLE --> APP["app.py: rank, then habit_first"]
+    RUN["finished run"] --> REM["LocalContext.remember"] --> MEM
+```
+
 ## 1. Overview
 
 **Prototype status (2026-10-23):** D now has an interactive React/TypeScript shell and an
@@ -125,7 +146,7 @@ Each step corresponds to a few lines of `src/bloom/core/pipeline.py`. The core t
 |---|---|---|---|---|
 | **Core** | chains the steps, applies the policy, logs | `Trigger` | `RunState` | any business logic |
 | **A · Decision** | ranks (System 1), assesses risk (System 1), writes (LLM, injected into C) | context + actions; prepared action | `ActionPlan`; `Criticality` or nothing; text | fetch the context, execute, make the final safety call |
-| **B · Context** | collects, labels, trims to budget; remembers (v1.0) | `Observation` | `ContextBundle` | network, choice of action |
+| **B · Context** | collects, labels, keeps the most useful passages within budget; remembers choices locally (ADR 0016) | `Observation`; finished run | `ContextBundle`; the usual action | network, choice of action |
 | **C · Surface** | observes the screen, provides the catalog, prepares, executes | `Trigger`; chosen action | `Observation`; `ActionDescriptor`; `ResolvedAction`; `ActionResult` | judge risk, request approval |
 | **D · Interface** | hotkey, pie menu, approval window | `ActionPlan`; `ApprovalRequest` | `MenuChoice`; `ApprovalResponse` | business logic |
 
@@ -246,7 +267,7 @@ erDiagram
 |---|---|---|---|
 | Run (`RunState`) | 20 to 100 per day per user, 2 to 10 KB each | `.bloom/audit.jsonl`, local | to be decided: contains personal data (GDPR) |
 | Fragments | 5 to 30 per run, 4,000-token budget | RAM | duration of the run |
-| Short-term memory | the last few dozen actions | local SQLite (v1.0) | sliding window |
+| Context memory | at most 200 choices, preferences, private places | `.bloom/memory.sqlite3`, user-only (ADR 0016) | 30 days or 200 entries; the user can forget all |
 | Evaluation set | 50 to 200 situations | `lab/datasets/` | anonymized, committed |
 
 No user data leaves the machine, except to a decision backend that the policy allows for the sensitivity concerned.
