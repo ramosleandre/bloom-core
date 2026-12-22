@@ -11,10 +11,11 @@ from uuid import uuid4
 import pytest
 from aiohttp import ClientWebSocketResponse, WSServerHandshakeError
 from aiohttp.test_utils import TestClient, TestServer
+from pydantic import ValidationError
 
 from bloom.app import demo
 from bloom.core.contracts import ApprovalRequest, Criticality
-from bloom.interface.bridge import ApprovalCommand, LiveInterface, ShellBridge
+from bloom.interface.bridge import ApprovalCommand, LiveInterface, MemoryCommand, ShellBridge
 
 
 @pytest.fixture
@@ -161,3 +162,9 @@ async def test_corrupt_history_is_skipped(tmp_path: Path) -> None:
     bridge = ShellBridge(demo, path)
     assert bridge.state.history == []
     assert bridge.state.history_warning is not None
+
+
+@pytest.mark.parametrize("forget", [0, -1, 2**63])
+def test_a_memory_command_refuses_an_entry_that_cannot_exist(forget: int) -> None:
+    with pytest.raises(ValidationError):
+        MemoryCommand(type="memory", forget=forget)

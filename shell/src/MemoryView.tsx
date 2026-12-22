@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { MemoryCommand, MemoryView as Memory } from './contracts.generated';
 import { actionLabel } from './ResultPanel';
 
@@ -28,8 +28,8 @@ export function MemoryView({
     <>
       <p className="preferences-intro">
         Kept for 30 days, on this device only: the action you chose, the app, the site, the window
-        title and a short excerpt of what Bloom wrote. The text on your screen is not kept here.
-        Activity has its own history.
+        title and a short excerpt of the replies Bloom drafted. The text on your screen is not kept
+        here. Activity has its own history.
       </p>
       <section className="preferences-card">
         <div className="preference-row">
@@ -62,7 +62,14 @@ export function MemoryView({
           saved={memory.excluded.join('\n')}
           maxLength={3000}
           disabled={!connected}
-          save={(text) => change({ excluded: text.split('\n').slice(0, 100) })}
+          save={(text) =>
+            change({
+              excluded: text
+                .split('\n')
+                .slice(0, 100)
+                .map((line) => line.trim().slice(0, 300)),
+            })
+          }
         />
       </section>
       <section className="memory-entries" aria-labelledby="memory-entries-title">
@@ -133,14 +140,16 @@ function Field({
   disabled: boolean;
   save: (text: string) => void;
 }) {
-  const [text, setText] = useState(saved);
-  useEffect(() => setText(saved), [saved]);
+  // null shows what the core kept, which can differ from what was typed (an address becomes a site).
+  const [draft, setDraft] = useState<string | null>(null);
+  const text = draft ?? saved;
   return (
     <form
       className="memory-field"
       onSubmit={(event) => {
         event.preventDefault();
         save(text);
+        setDraft(null);
       }}
     >
       <label>
@@ -153,7 +162,7 @@ function Field({
           placeholder={placeholder}
           maxLength={maxLength}
           disabled={disabled}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => setDraft(event.target.value)}
         />
       </label>
       <button className="button secondary" disabled={disabled || text === saved}>

@@ -79,7 +79,7 @@ class MemoryCommand(Frozen):
     enabled: bool | None = None
     preferences: str | None = Field(default=None, max_length=600)
     excluded: list[Annotated[str, Field(max_length=300)]] | None = Field(default=None, max_length=100)
-    forget: int | Literal["all"] | None = None
+    forget: Annotated[int, Field(ge=1, le=2**63 - 1)] | Literal["all"] | None = None
 
 
 class MemoryEntry(Frozen):
