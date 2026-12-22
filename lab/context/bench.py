@@ -3,8 +3,12 @@
     uv run python lab/context/bench.py                      # rules only
     uv run python lab/context/bench.py --model laya:322m-multilingual-bf16 --out lab/results/...
 
-Four frozen sets, written by authors who could not see the code. The rules, the questions and the
-thresholds were committed before the first run. Each part compares with the simplest alternative.
+Each part compares with the simplest alternative. The long texts and the situations were written,
+with the passage rules, before the first run, and neither has been changed since. The first privacy
+and habits sets served for development: rules and questions were changed after seeing their
+results, so their parts are named `_dev`. The `.v2` sets were written by authors who could not see
+the code, after the rules they measure were committed; parts on them are named `_blind`. A model
+that does not answer is counted, never scored as an answer.
 """
 
 from __future__ import annotations
@@ -21,11 +25,11 @@ from typing import Any
 from uuid import uuid4
 
 from bloom.app import habit_first
-from bloom.context.local import INTIMATE_QUESTION, KINDS, LocalContext
+from bloom.context.local import INTIMATE_QUESTION, KIND_QUESTION, KINDS, LocalContext
 from bloom.context.memory import Memory
 from bloom.context.passages import select
 from bloom.context.privacy import find_secrets
-from bloom.core.contracts import ActionPlan, ContextBundle, Observation
+from bloom.core.contracts import ActionPlan, ContextBundle, Decision, DecisionPort, Observation, Question
 from bloom.decision.adapters.systemone import SystemOneDecision
 from bloom.decision.contextual import ContextualRanker
 from bloom.surface.local import CATALOG
@@ -117,7 +121,7 @@ async def live_order(bundle: ContextBundle) -> ActionPlan:
     return await ContextualRanker().rank(bundle.model_copy(update={"fragments": fragments}), list(CATALOG))
 
 
-async def situations(model: SystemOneDecision | None) -> dict[str, Any]:
+async def situations(model: DecisionPort | None) -> dict[str, Any]:
     """Is the text recognized, and does the label improve block A's live menu?"""
     data = rows("context_situations.jsonl")
     right = top1 = top3 = 0
@@ -147,7 +151,7 @@ async def situations(model: SystemOneDecision | None) -> dict[str, Any]:
     return result
 
 
-async def intimacy(model: SystemOneDecision, name: str) -> dict[str, Any]:
+async def intimacy(model: DecisionPort, name: str) -> dict[str, Any]:
     data = rows(name)
     context = LocalContext(model=model, deadline_s=30)
     caught = false = 0
@@ -176,7 +180,7 @@ async def label(context: LocalContext, past: dict[str, Any]) -> str:
     return next((f.content for f in bundle.fragments if f.source == "device.kind"), "")
 
 
-async def habits(model: SystemOneDecision | None, name: str) -> dict[str, Any]:
+async def habits(model: DecisionPort | None, name: str) -> dict[str, Any]:
     """Top 1 with an empty memory, then with the user's history, every text labelled by `model`."""
     data = rows(name)
     groups: dict[str, dict[str, int]] = {}
@@ -214,27 +218,63 @@ async def habits(model: SystemOneDecision | None, name: str) -> dict[str, Any]:
     }
 
 
+class Counted:
+    """The model, counting the questions it failed to answer and the answers below 0.5 confidence."""
+
+    def __init__(self, model: SystemOneDecision) -> None:
+        self.model, self.model_id, self.max_sensitivity = model, model.model_id, model.max_sensitivity
+        self.asked = self.failed = self.unsure = 0
+
+    async def decide(self, bundle: ContextBundle, question: Question) -> Decision:
+        self.asked += 1
+        try:
+            decision = await self.model.decide(bundle, question)
+        except BaseException:
+            self.failed += 1
+            raise
+        self.unsure += decision.confidence < 0.5
+        return decision
+
+    async def part(self, work: Any) -> dict[str, Any]:
+        self.asked = self.failed = self.unsure = 0
+        result = await work
+        return {
+            **result,
+            "model_questions": {"asked": self.asked, "failed": self.failed, "unsure": self.unsure},
+        }
+
+
 async def measure(name: str | None) -> dict[str, Any]:
+    blind = {set_: (DATA / f"context_{set_}.v2.jsonl").exists() for set_ in ("privacy", "habits")}
     result: dict[str, Any] = {
         "long_texts": long_texts(),
-        "secrets": secrets(),
+        "secrets_dev": secrets(),
+        "secrets_blind": {
+            **secrets("context_privacy.v2.jsonl"),
+            "note": "Diners Club and JCB card rules (c4e54e9) came after this set's first measurement:"
+            " 75.0 % recall and 91.8 % precision at c0483b0.",
+        }
+        if blind["privacy"]
+        else "missing",
         "situations_rules_only": await situations(None),
-        "habits_rules_only": await habits(None, "context_habits.jsonl"),
+        "habits_dev_rules_only": await habits(None, "context_habits.jsonl"),
+        "habits_blind_rules_only": await habits(None, "context_habits.v2.jsonl")
+        if blind["habits"]
+        else "missing",
     }
     if name:
-        model = SystemOneDecision(name)
-        await model.warm()
-        result["situations_with_model"] = await situations(model)
-        result["intimacy"] = await intimacy(model, "context_privacy.jsonl")
-        result["habits_with_model"] = await habits(model, "context_habits.jsonl")
-        for name in ("context_privacy.v2.jsonl", "context_habits.v2.jsonl"):
-            if (DATA / name).exists():
-                result[name] = await (intimacy if "privacy" in name else habits)(model, name)
-    for name in ("context_privacy.v2.jsonl", "context_habits.v2.jsonl"):
-        if (DATA / name).exists() and "privacy" in name:
-            result["secrets_v2"] = secrets(name)
-        elif (DATA / name).exists():
-            result["habits_rules_only_v2"] = await habits(None, name)
+        model = Counted(SystemOneDecision(name))
+        # Not swallowed: a model that is missing or not local stops the bench instead of scoring nothing.
+        await model.model.decide(
+            ContextBundle(request_id=uuid4(), fragments=[], budget_tokens=0), KIND_QUESTION
+        )
+        result["situations_with_model"] = await model.part(situations(model))
+        result["intimacy_dev"] = await model.part(intimacy(model, "context_privacy.jsonl"))
+        result["habits_dev_with_model"] = await model.part(habits(model, "context_habits.jsonl"))
+        if blind["privacy"]:
+            result["intimacy_blind"] = await model.part(intimacy(model, "context_privacy.v2.jsonl"))
+        if blind["habits"]:
+            result["habits_blind_with_model"] = await model.part(habits(model, "context_habits.v2.jsonl"))
     return result
 
 
