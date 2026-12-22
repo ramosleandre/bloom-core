@@ -1,0 +1,291 @@
+{
+  "date": "2026-12-22T17:14:57+00:00",
+  "machine": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "model": "laya:322m-multilingual-bf16",
+  "long_texts": {
+    "texts": 20,
+    "must_read_sentences": 86,
+    "kept_in_2000_bytes": {
+      "best_sentences": 46.5,
+      "beginning_only": 24.4,
+      "ms": {
+        "p50": 5.5,
+        "p95": 15.5
+      }
+    },
+    "kept_in_3200_bytes": {
+      "best_sentences": 68.6,
+      "beginning_only": 37.2,
+      "ms": {
+        "p50": 5.1,
+        "p95": 7.3
+      }
+    },
+    "kept_in_4000_bytes": {
+      "best_sentences": 73.3,
+      "beginning_only": 47.7,
+      "ms": {
+        "p50": 6.4,
+        "p95": 9.6
+      }
+    }
+  },
+  "secrets_dev": {
+    "texts": 90,
+    "secrets": 46,
+    "recall": 97.8,
+    "precision": 100.0,
+    "missed_in": [
+      "p01"
+    ],
+    "false_alarm_in": []
+  },
+  "secrets_blind": {
+    "texts": 100,
+    "secrets": 60,
+    "recall": 78.3,
+    "precision": 92.2,
+    "missed_in": [
+      "q001",
+      "q008",
+      "q008",
+      "q016",
+      "q019",
+      "q031",
+      "q047",
+      "q048",
+      "q061",
+      "q062",
+      "q072",
+      "q072",
+      "q094"
+    ],
+    "false_alarm_in": [
+      "q006",
+      "q083"
+    ],
+    "note": "Diners Club and JCB card rules (c4e54e9) came after this set's first measurement: 75.0 % recall and 91.8 % precision at c0483b0."
+  },
+  "situations_rules_only": {
+    "situations": 72,
+    "top1": 18.1,
+    "top3": 31.9
+  },
+  "habits_dev_rules_only": {
+    "habit": {
+      "n": 20,
+      "top1_empty_memory": 10.0,
+      "top1_with_memory": 100.0
+    },
+    "situation wins": {
+      "n": 10,
+      "top1_empty_memory": 10.0,
+      "top1_with_memory": 0.0
+    },
+    "new place": {
+      "n": 10,
+      "top1_empty_memory": 30.0,
+      "top1_with_memory": 30.0
+    },
+    "all": {
+      "n": 40,
+      "top1_empty_memory": 15.0,
+      "top1_with_memory": 57.5
+    }
+  },
+  "habits_blind_rules_only": {
+    "habit": {
+      "n": 24,
+      "top1_empty_memory": 16.7,
+      "top1_with_memory": 100.0
+    },
+    "situation wins": {
+      "n": 12,
+      "top1_empty_memory": 16.7,
+      "top1_with_memory": 0.0
+    },
+    "new place": {
+      "n": 12,
+      "top1_empty_memory": 16.7,
+      "top1_with_memory": 16.7
+    },
+    "all": {
+      "n": 48,
+      "top1_empty_memory": 16.7,
+      "top1_with_memory": 54.2
+    }
+  },
+  "situations_with_model": {
+    "situations": 72,
+    "top1": 27.8,
+    "top3": 50.0,
+    "kind_accuracy": 31.9,
+    "kind_by_type": {
+      "message": "4/18",
+      "meeting": "11/18",
+      "course": "4/18",
+      "code": "3/9",
+      "other": "1/9"
+    },
+    "assemble_ms": {
+      "p50": 58.4,
+      "p95": 106.4
+    },
+    "model_questions": {
+      "asked": 144,
+      "failed": 0,
+      "unsure": 37
+    }
+  },
+  "intimacy_dev": {
+    "set": "context_privacy.jsonl",
+    "question": "Which of these does the text reveal?",
+    "intimate_texts": 18,
+    "recall": 22.2,
+    "precision": 16.7,
+    "wrong": [
+      "p01",
+      "p04",
+      "p06",
+      "p14",
+      "p18",
+      "p20",
+      "p25",
+      "p26",
+      "p27",
+      "p30",
+      "p33",
+      "p34",
+      "p37",
+      "p39",
+      "p40",
+      "p41",
+      "p43",
+      "p45",
+      "p49",
+      "p50",
+      "p53",
+      "p54",
+      "p55",
+      "p56",
+      "p58",
+      "p59",
+      "p61",
+      "p62",
+      "p68",
+      "p72",
+      "p78",
+      "p79",
+      "p80",
+      "p87"
+    ],
+    "model_questions": {
+      "asked": 180,
+      "failed": 0,
+      "unsure": 43
+    }
+  },
+  "habits_dev_with_model": {
+    "habit": {
+      "n": 20,
+      "top1_empty_memory": 5.0,
+      "top1_with_memory": 100.0
+    },
+    "situation wins": {
+      "n": 10,
+      "top1_empty_memory": 30.0,
+      "top1_with_memory": 0.0
+    },
+    "new place": {
+      "n": 10,
+      "top1_empty_memory": 30.0,
+      "top1_with_memory": 40.0
+    },
+    "all": {
+      "n": 40,
+      "top1_empty_memory": 17.5,
+      "top1_with_memory": 60.0
+    },
+    "model_questions": {
+      "asked": 1786,
+      "failed": 0,
+      "unsure": 785
+    }
+  },
+  "intimacy_blind": {
+    "set": "context_privacy.v2.jsonl",
+    "question": "Which of these does the text reveal?",
+    "intimate_texts": 20,
+    "recall": 60.0,
+    "precision": 30.8,
+    "wrong": [
+      "q001",
+      "q002",
+      "q005",
+      "q006",
+      "q010",
+      "q011",
+      "q023",
+      "q027",
+      "q029",
+      "q035",
+      "q036",
+      "q041",
+      "q042",
+      "q043",
+      "q053",
+      "q054",
+      "q057",
+      "q058",
+      "q062",
+      "q063",
+      "q067",
+      "q068",
+      "q070",
+      "q071",
+      "q072",
+      "q073",
+      "q075",
+      "q077",
+      "q079",
+      "q080",
+      "q084",
+      "q088",
+      "q089",
+      "q095",
+      "q099"
+    ],
+    "model_questions": {
+      "asked": 200,
+      "failed": 0,
+      "unsure": 74
+    }
+  },
+  "habits_blind_with_model": {
+    "habit": {
+      "n": 24,
+      "top1_empty_memory": 8.3,
+      "top1_with_memory": 100.0
+    },
+    "situation wins": {
+      "n": 12,
+      "top1_empty_memory": 33.3,
+      "top1_with_memory": 0.0
+    },
+    "new place": {
+      "n": 12,
+      "top1_empty_memory": 16.7,
+      "top1_with_memory": 16.7
+    },
+    "all": {
+      "n": 48,
+      "top1_empty_memory": 16.7,
+      "top1_with_memory": 54.2
+    },
+    "model_questions": {
+      "asked": 1330,
+      "failed": 0,
+      "unsure": 360
+    }
+  }
+}

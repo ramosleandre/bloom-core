@@ -28,6 +28,10 @@ Rules and indicators: [`lab/README.md`](../../lab/README.md). End-to-end measure
 
 | Date | Commit | Indicator | Value | Conditions | Results file |
 |---|---|---|---|---|---|
+| 2026-12-22 | 680c70c | `personalization_lift` | +37.5 points (top 1 16.7 % to 54.2 %); 0 of 12 where the situation should win over the habit | blind set of 48, WSL2 laptop, synthetic sets, not the reference Mac; same result with and without the local model | [2026-12-22_context-block](../../lab/results/2026-12-22_context-block/README.md) |
+| 2026-12-22 | 680c70c | `top1` / `top3`, live ranker | 18.1 % / 31.9 % without label, 27.8 % / 50.0 % with the kind of text from Laya | 72 situations, WSL2 laptop, synthetic sets, not the reference Mac | [2026-12-22_context-block](../../lab/results/2026-12-22_context-block/README.md) |
+| 2026-12-22 | 680c70c | context assembly with Laya | p50 58 ms, p95 106 ms | two questions in parallel, model loaded, through a relay; WSL2 laptop, synthetic sets, not the reference Mac | [2026-12-22_context-block](../../lab/results/2026-12-22_context-block/README.md) |
+| 2026-12-22 | 680c70c | must-read sentences kept in 4,000 bytes | 73.3 %, against 47.7 % for the beginning of the text | 20 long texts, WSL2 laptop, synthetic sets, not the reference Mac | [2026-12-22_context-block](../../lab/results/2026-12-22_context-block/README.md) |
 
 ## Optimization loops
 

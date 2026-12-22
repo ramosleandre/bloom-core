@@ -158,8 +158,10 @@ it is never replaced by a fabricated result or a cloud request. Note saving need
 Bloom remembers which action was chosen, where and on what kind of text, so the usual action
 comes first next time. The Memory page in the main window shows every entry and can forget one
 or all, turn memory off, keep preferences (tone, language, signature) and list private places
-where Bloom reads nothing; password managers are always private. Secrets found by rule are
-replaced before anything is written. The file is `.bloom/memory.sqlite3`, user-only.
+where Bloom reads nothing; password managers are always private. Without the browser connector a
+page has no address: once a private website is listed, such pages are not read. Secrets found by
+rule are replaced before anything is written; about one in four was missed on our blind set. The
+file is `.bloom/memory.sqlite3`, user-only.
 
 An optional local decision model labels the kind of text and whether it is intimate (then no
 excerpt is kept). Install it once in the Ollama server Bloom uses:

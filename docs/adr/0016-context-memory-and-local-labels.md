@@ -40,7 +40,8 @@ Option 2:
 - `passages.py` keeps the most useful sentences of a long text within the budget, with a gap
   mark where text was left out. It never rewrites the text.
 - `memory.py` keeps, in a local SQLite file, the action chosen with its app, site, page
-  fingerprint and kind of text, and, when allowed, a short redacted excerpt of the result.
+  fingerprint and kind of text, and, when allowed, a short redacted excerpt of a drafted reply.
+  Summaries and translations restate the screen, so their text is never kept.
   It gives back the user's preferences, their habits and the previous result on the same page.
 - `local.py` asks the local model two questions under a 0.4 s deadline: the kind of text, and
   whether it reveals something intimate about a particular person. Without an answer in time,
@@ -64,9 +65,14 @@ Option 2:
 ## Accepted consequences
 
 - **The small model is weak at these tasks.** On the frozen situations its kind label is right
-  31.9 % of the time, and it flags intimate texts with low precision (see `docs/evidence/perf.md`).
+  31.9 % of the time, and it flags intimate texts with low precision (see `lab/results/2026-12-22_context-block/`).
   It is therefore used only where a mistake is cheap: an extra hint for the ranker, and keeping
-  no excerpt when it is unsure.
+  no excerpt when it is unsure. It adds nothing to the habits on the blind set.
+- **A habit can be wrong.** In a place with a clear habit, the usual action comes first even when the
+  text calls for another one (0 of 12 on the blind set). The menu keeps its size, so its last
+  suggestion can drop out; every action stays available in the main window.
+- **Some browser pages are refused.** Without the browser connector a page has no address, so once
+  the user has listed a private website, such pages are not read at all.
 - **Personal data on disk.** The memory file (`.bloom/memory.sqlite3` next to the audit) is
   created user-only (0600), with `secure_delete`, at most 200 entries and 30 days. Secrets are
   redacted before writing, but rule-based detection misses some (75 % recall on a blind set).
