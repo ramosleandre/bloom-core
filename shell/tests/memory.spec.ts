@@ -25,7 +25,7 @@ test('the user sees, corrects and erases what Bloom remembers', async ({ page })
           { criteria: Record<string, null> },
         ];
         const options = Object.keys(question.criteria);
-        const choice = name === 'kind' ? options[0] : options[1];
+        const choice = name === 'kind' ? options[0] : options[options.length - 1];
         const probabilities = Object.fromEntries(options.map((o) => [o, o === choice ? 0.9 : 0.1]));
         return answer({ answers: { [name]: { type: 'choice', choice, probabilities } } });
       }

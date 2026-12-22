@@ -12,14 +12,12 @@ from uuid import uuid4
 
 import pytest
 
-from bloom.context.local import INTIMATE, LocalContext, for_writing
+from bloom.context.local import LocalContext, for_writing
 from bloom.context.memory import Memory, page_of
 from bloom.core.contracts import (
-    ActionDescriptor,
     ActionPlan,
     Candidate,
     ContextBundle,
-    Criticality,
     Decision,
     Observation,
     Question,
@@ -78,7 +76,7 @@ class Model:
         self.asked.append((bundle, question))
         if self.fails:
             raise RuntimeError("not installed")
-        choice = self.kind if question.id == "kind" else INTIMATE if self.intimate else question.choices[1]
+        choice = self.kind if question.id == "kind" else question.choices[0 if self.intimate else -1]
         assert choice in question.choices
         return Decision(
             question_id=question.id, choice=choice, confidence=self.confidence, model_id="fake", latency_ms=1
@@ -156,8 +154,9 @@ async def test_an_intimate_text_leaves_only_the_app_and_the_action(memory: Memor
     assert len(stm(await LocalContext(memory).assemble(screen(), 4000))) == 0
 
 
-async def test_without_an_answer_from_the_model_no_text_is_kept(memory: Memory) -> None:
-    await use(LocalContext(memory, Model(fails=True)), screen())
+@pytest.mark.parametrize("model", [Model(fails=True), Model(confidence=0.4)])
+async def test_without_a_clear_answer_from_the_model_no_text_is_kept(memory: Memory, model: Model) -> None:
+    await use(LocalContext(memory, model), screen())
     (entry,) = memory.inspect()
     assert (entry.title, entry.excerpt) == ("Dinner - Gmail", "")
 
@@ -288,55 +287,31 @@ async def test_a_secret_or_the_memory_keeps_the_context_on_the_machine(memory: M
     assert allowed_backends(await context.assemble(screen(), 4000), remote) == []
 
 
-CATALOG = [
-    ActionDescriptor(id=name, label=name.upper(), floor=Criticality.SAFE)
-    for name in ("text.summarize", "study.sheet", "study.quiz", "text.translate")
-]
-PLAN = ActionPlan(
-    request_id=uuid4(),
-    candidates=[
-        Candidate(action_id=a.id, label=a.label, prob=p)
-        for a, p in zip(CATALOG[:3], (0.5, 0.3, 0.2), strict=True)
-    ],
-    decided_by="rules",
-    latency_ms=0,
-)
-
-
-async def proposed(memory: Memory, obs: Observation, model: Model | None = None) -> list[str]:
+async def usual(memory: Memory, obs: Observation, model: Model | None = None) -> str:
     context = LocalContext(memory, model)
     await context.assemble(obs, 4000)
-    plan = context.personalize(PLAN, CATALOG)
-    assert len(plan.candidates) == 3 and plan.candidates[0].prob == 0.5
-    return [c.action_id for c in plan.candidates]
+    assert context.seen is not None
+    return context.seen.usual
 
 
-async def test_the_usual_action_comes_first_from_the_second_time(memory: Memory) -> None:
-    usual = ["text.summarize", "study.sheet", "study.quiz"]
+async def test_a_habit_counts_from_the_second_time(memory: Memory) -> None:
     memory.remember(screen(), action_id="text.translate")
-    assert await proposed(memory, screen()) == usual
+    assert await usual(memory, screen()) == ""
     memory.remember(screen(url=OTHER), action_id="text.translate")  # another thread, same place
-    assert await proposed(memory, screen()) == ["text.translate", "text.summarize", "study.sheet"]
-    assert await proposed(memory, screen(app="firefox", url=None)) == usual  # another place
+    assert await usual(memory, screen()) == "text.translate"
+    assert await usual(memory, screen(app="firefox", url=None)) == ""  # another place
     for action in ("study.quiz", "study.sheet"):
         memory.remember(screen(), action_id=action)
-    assert await proposed(memory, screen()) == usual  # no clear habit any more
+    assert await usual(memory, screen()) == ""  # no clear habit any more
 
 
 async def test_a_habit_does_not_apply_to_another_kind_of_text(memory: Memory) -> None:
     for _ in range(3):
         memory.remember(screen(), action_id="text.translate", kind="mail or chat message")
-    elsewhere = screen(app="signal", url=None)
     meeting = Model("an event, an appointment or a deadline with a date or a time")
-    assert (await proposed(memory, screen(), Model()))[0] == "text.translate"
-    assert (await proposed(memory, elsewhere, Model()))[0] == "text.translate"
-    assert (await proposed(memory, screen(), meeting))[0] == "text.summarize"
-
-
-async def test_an_action_that_no_longer_exists_is_not_proposed(memory: Memory) -> None:
-    for _ in range(3):
-        memory.remember(screen(), action_id="mail.fly")
-    assert "mail.fly" not in await proposed(memory, screen())
+    assert await usual(memory, screen(), Model()) == "text.translate"
+    assert await usual(memory, screen(app="signal", url=None), Model()) == "text.translate"
+    assert await usual(memory, screen(), meeting) == ""
 
 
 async def test_a_generator_gets_the_preferences_as_part_of_its_task(memory: Memory) -> None:

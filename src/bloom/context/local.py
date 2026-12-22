@@ -16,9 +16,6 @@ from bloom.context.memory import Memory, Recall
 from bloom.context.passages import select
 from bloom.context.privacy import exclusion, find_secrets
 from bloom.core.contracts import (
-    ActionDescriptor,
-    ActionPlan,
-    Candidate,
     ContextBundle,
     DecisionPort,
     Fragment,
@@ -40,13 +37,23 @@ KINDS = {
     "source code, logs or terminal output": "source code",
     "something else: a shop, a form, a menu, a list of links": "",
 }
-INTIMATE = "yes, it reveals someone's health, sexuality, religion, politics, criminal record or finances"
+# Asked as a topic: on our own examples, this small model never answered yes to "is it intimate?".
+INTIMATE = (
+    "a particular person's illness, pregnancy, therapy or body",
+    "a particular person's love life or sexual orientation",
+    "a particular person's faith or political opinions",
+    "a particular person's debts, court case or criminal record",
+)
 KIND_QUESTION = Question(id="kind", kind="choice", prompt="What is this text?", choices=list(KINDS))
 INTIMATE_QUESTION = Question(
     id="intimate",
     kind="choice",
-    prompt="Does this text reveal something intimate about a private person?",
-    choices=[INTIMATE, "no, nothing intimate about a private person"],
+    prompt="Which of these does the text reveal?",
+    choices=[
+        *INTIMATE,
+        "general knowledge, news or facts about no one in particular",
+        "an ordinary everyday or work message",
+    ],
 )
 GIVEN_ON_PURPOSE = {"user.input", "local.document"}  # typed or chosen by the user, not captured
 SAMPLE = 1200  # characters: small decision models read about 1,000 tokens, question included
@@ -204,27 +211,15 @@ class LocalContext:
         except Exception:  # not installed, busy, too slow: the run goes on without a label
             return "", None
         label = KINDS.get(kind.choice or "", "") if kind.confidence >= 0.5 else ""
-        return label, None if intimate.choice is None else intimate.choice == INTIMATE
+        # An unsure "nothing intimate" does not clear a text.
+        private = intimate.choice in INTIMATE
+        return label, True if private else False if intimate.confidence >= 0.6 else None
 
     def _recall(self, obs: Observation, kind: str) -> Recall:
         try:
             return self.memory.recall(obs, kind) if self.memory else Recall()
         except (sqlite3.Error, OSError):
             return Recall()  # a damaged memory must not prevent a run
-
-    def personalize(self, plan: ActionPlan, actions: list[ActionDescriptor]) -> ActionPlan:
-        """Put the user's usual action first, in the same number of suggestions. Adds no new action."""
-        usual = next((a for a in actions if self.seen and a.id == self.seen.usual), None)
-        if usual is None or not plan.candidates or plan.candidates[0].action_id == usual.id:
-            return plan
-        first = Candidate(action_id=usual.id, label=usual.label, prob=plan.candidates[0].prob)
-        others = [c for c in plan.candidates if c.action_id != usual.id]
-        return plan.model_copy(
-            update={
-                "candidates": [first, *others][: len(plan.candidates)],
-                "decided_by": f"{plan.decided_by}+habits",
-            }
-        )
 
     # ── After the run ──
 
